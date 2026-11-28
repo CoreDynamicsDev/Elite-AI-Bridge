@@ -72,6 +72,7 @@ Item {
     property bool pickingOutput: false
     property string keyMsg: ""             // step 9: "empty" / "short" before anything is sent
     property bool showKey: false
+    property double lastVerifyMs: 0          // 2.0.8: debounce for the Verify key
     property int ovScreen: 0               // step 6: the screen picked for the overlay (Elite's screen)
     readonly property int screenCount: Math.max(1, Number(bridge.monitorCount) || 1)
     readonly property int bridgeScreen: Math.max(0, Number(bridge.activeMonitorIndex))
@@ -178,6 +179,7 @@ Item {
         }
         if (n === 3) return { small: "YOUR CONTROLS", big: "THE DECK IS\nYOUR CONTROLS.",
                     line: "CLICK A KEY AND THE BRIDGE DOES IT FOR YOU.", sub: "CANCEL ALWAYS STOPS IT.",
+                    note: "SCREEN LOOK TOO FUZZY? SETUP > DISPLAY > CRISP TURNS THE OLD-SCREEN EFFECTS OFF.",
                     keys: [["NEXT", "GOT IT", "next"]] }
         if (n === 4) {
             if (pickingOutput) return { small: "WHERE SHOULD I PLAY?", big: "PICK YOUR SPEAKERS.", picker: true,
@@ -232,7 +234,8 @@ Item {
         }
         return { small: "LAST ONE // PUSH-TO-TALK", big: "HOLD YOUR TALK BUTTON\nAND SAY \"HELLO\".",
                  heardLine: true,
-                 note: bridge.hotasCaptureActive ? "PRESS THE BUTTON ON YOUR STICK NOW..." : "NO TALK BUTTON YET? PRESS SET BUTTON, THEN ONE ON YOUR STICK. OR HOLD CTRL+ALT+SHIFT+V.",
+                 note: bridge.hotasCaptureActive ? "PRESS THE BUTTON ON YOUR STICK, CONTROLLER OR HOTAS NOW..."
+                       : "SET BUTTON TAKES A STICK, CONTROLLER OR HOTAS BUTTON. ON THE KEYBOARD, HOLD CTRL+ALT+SHIFT+V (CHANGE IT IN SETUP > CONTROLS).",
                  keys: [["SET BUTTON", bridge.hotasCaptureActive ? "LISTENING..." : "PICK A TALK BUTTON", "pttbind"], ["FINISH", "START FLYING", "finish"]] }
     }
 
@@ -256,6 +259,10 @@ Item {
         else if (a === "billing") Qt.openUrlExternally("https://platform.openai.com/settings/organization/billing/overview")
         else if (a === "keys") Qt.openUrlExternally("https://platform.openai.com/api-keys")
         else if (a === "verify") {
+            // one key check at a time (the backend also refuses repeats within 4 s)
+            var now = Date.now()
+            if (now - wz.lastVerifyMs < 4000) return
+            wz.lastVerifyMs = now
             var k = String(keyInput.text || "").replace(/\s+/g, "")
             if (k === "") { keyMsg = "empty"; keyInput.forceActiveFocus() }
             else if (k.length < 20) keyMsg = "short"
@@ -522,7 +529,10 @@ Item {
                         maximumLength: 400; selectByMouse: true; clip: true
                         inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
                         onTextChanged: if (wz.keyMsg !== "") wz.keyMsg = ""
-                        onAccepted: if (!wz.locked) wz.act("verify")
+                        // 2.0.8 (issue #8): only on the key screen, and never from a held Enter key
+                        onAccepted: if (!wz.locked && wz.step === 10) wz.act("verify")
+                        Keys.onReturnPressed: (e) => { if (e.isAutoRepeat) e.accepted = true; else e.accepted = false }
+                        Keys.onEnterPressed: (e) => { if (e.isAutoRepeat) e.accepted = true; else e.accepted = false }
                         cursorDelegate: Rectangle { width: 20 * wz.s; color: Theme.ok; visible: keyInput.activeFocus
                             SequentialAnimation on opacity { loops: Animation.Infinite; NumberAnimation { to: 0; duration: 500 } NumberAnimation { to: 1; duration: 500 } } }
                         Text { x: 34 * wz.s; anchors.verticalCenter: parent.verticalCenter; visible: keyInput.text === ""

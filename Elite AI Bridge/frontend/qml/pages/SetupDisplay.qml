@@ -154,7 +154,17 @@ Item {
                 onCommitted: (v) => bridge.setCrtLevel("screen_fx", Math.round(v), true)
             }
         }
-        Text { x: 26 * dp.s; y: parent.height - height - 16 * dp.s; text: "DEFAULT // GREEN // STATIC 50 // SCREEN FX 80"
+        // 2.0.8: one press for a clean screen (both faders to 0). The faders bring the look back.
+        LitButton {
+            id: crispKey
+            anchors.right: parent.right; anchors.rightMargin: 26 * dp.s
+            y: parent.height - height - 12 * dp.s
+            width: 200 * dp.s; height: 46 * dp.s; centered: true
+            title: "CRISP"; on: bridge.crtStatic === 0 && bridge.crtScreenFx === 0
+            tooltip: "Turns the old-screen effects off: static and screen FX both to 0. The faders bring them back."
+            onActivated: { bridge.setCrtLevel("static", 0, true); bridge.setCrtLevel("screen_fx", 0, true) }
+        }
+        Text { x: 26 * dp.s; y: parent.height - height - 16 * dp.s; text: "DEFAULT // GREEN // HOLIDAYS OFF // STATIC 50 // SCREEN FX 80"
                color: Theme.plateText; opacity: 0.6; font.family: Theme.labelFont; font.pixelSize: Math.max(9, 13 * dp.s); font.letterSpacing: 1.5 * dp.s }
     }
 

@@ -77,9 +77,10 @@ var PACKS = {
         from: [10, 24], to: [10, 31],
         sound: "spooky",
         screen: "PURPLE",
-        garland: { kind: "leaves", art: ["bat", "candy_corn", "maple_orange", "bat", "candy_corn"], step: 24, size: 24 },
-        fall: { art: ["maple_orange", "maple_brown", "bat", "maple_gold", "bat", "oak_rust"],
-                count: 12, size: [28, 42], speed: [26, 44], sway: [18, 40], spin: 50, flip: true, opacity: 0.7 },
+        // no leaves at Halloween (those are Autumn's): skulls, jack-o'-lanterns, bats and a ghost fall
+        garland: { kind: "leaves", art: ["bat", "candy_corn", "skull", "bat", "candy_corn"], step: 24, size: 24 },
+        fall: { art: ["skull", "jack_o_lantern", "bat", "skull", "ghost", "jack_o_lantern", "bat"],
+                count: 12, size: [28, 42], speed: [24, 40], sway: [18, 40], spin: 40, flip: true, opacity: 0.72 },
         column: ["ghost", "jack_o_lantern"],
         corner: ["jack_o_lantern", "candy_corn", "candy_corn"]
     },

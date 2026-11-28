@@ -27,7 +27,7 @@ QtObject {
     // Setup > Display > HOLIDAYS: AUTO (by date), OFF, or one pack picked by name. A pack
     // (holidays/Packs.js) may set its own screen colour while it's on; HolidayDecor.qml draws
     // the decorations. Rechecked every 10 minutes so AUTO turns over at midnight by itself.
-    readonly property string holidayMode: _hasBridge && bridge.holidayMode !== undefined ? String(bridge.holidayMode) : "AUTO"
+    readonly property string holidayMode: _hasBridge && bridge.holidayMode !== undefined ? String(bridge.holidayMode) : "OFF"
     property date _today: new Date()
     readonly property Timer _dayTimer: Timer { interval: 600000; running: true; repeat: true; onTriggered: theme._today = new Date() }
     readonly property string holiday: Packs.active(holidayMode, _today)

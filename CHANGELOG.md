@@ -1,5 +1,47 @@
 # Changelog
 
+## 2.0.8 - 2026-11-28
+
+### New
+- Commander > PATCHES: a board of patches you earn. Supporter patches (SUPPORTER, BRONZE, SILVER,
+  GOLD, PLATINUM and TEST PILOT) come from a supporter code; 28 hexagon achievement patches come
+  from flying with the Bridge (flight hours, dockings, jumps, missions, mining, trade, colonies,
+  scooping, neutron boosts, bounties, exploration and more, two of them secret). Counted on this
+  PC from 2.0.8 on, live events only. WELCOME ABOARD is free on the first start. SET ACTIVE puts
+  any earned patch on the header; NO PATCH clears it. A PATCH EARNED notice, with a sound and the
+  ship voice on Balanced and Talkative (Setup > Automation > PATCH EARNED).
+- Supporter codes: paste the code from your thank-you email in Commander > PATCHES >
+  SUPPORTER CODE (or Setup > Status). Checked on your PC with a signature; nothing is sent.
+- MISSIONS page (Activities): status lights, every active mission soonest first with time
+  left, what it needs, where and how far, and the reward; this session's done, failed and
+  abandoned missions. Ship voice at 30 minutes left and when you can hand one in where you
+  docked (Setup > Automation > MISSION WARNINGS). PLOT: MISSION and SOONEST keys.
+- Module column grouped: FLIGHT DECK, NAVIGATION, ACTIVITIES (COMBAT, BOUNTIES, TRADE, MISSIONS,
+  MINING, COLONY), COMMANDER (RECORDS, ENGINEERING, PATCHES), SETUP.
+- Setup > Status: WHAT'S NEW reading panel for update notes, WEBSITE key, FIND FOLDER when the
+  Elite journals can't be found, ELITE KEY PROFILE row when Elite switched to another key
+  profile because a controller is off (also Master Caution and one spoken warning).
+- Setup > Display: CRISP key (STATIC and SCREEN FX to 0). Setup > Voice & AI: TURN AI OFF
+  (press twice).
+- Halloween: skulls, jack-o'-lanterns, bats and a ghost fall instead of leaves.
+
+### Fixed
+- Elite journals in a moved Saved Games folder (another drive or OneDrive) are found.
+- Key check: one check at a time, none within 4 seconds; a held Enter in the wizard no longer
+  sends dozens. Plain messages for no credit, a bad key and too many requests.
+- Ship's voice download: only the files the voice needs, one at a time with retries; resumes on
+  Repair. If huggingface.co is blocked, setup says so and suggests another network.
+- Auto Dock: waits up to 3.5 s for the left panel (Elite's status file can arrive late) and no
+  longer closes it with a second tap.
+- Setup > Controls: CLEAR on a controller row (push to talk too) stays cleared after a restart.
+- Header hover labels (the patch, the lamps) draw over the pages instead of under them.
+
+### Changed
+- Holidays are OFF by default. Anyone who picked ON or a holiday keeps it.
+- Setup wizard: push to talk line explains SET BUTTON and the keyboard key; the controls screen
+  points to CRISP.
+- Setup > Controls: COPY SUGGESTION replaced by step-by-step how-to using Elite's own names.
+
 ## 2.0.7 - 2026-11-15
 
 ### Fixed

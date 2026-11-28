@@ -248,12 +248,12 @@ Item {
                text: !elitePlate.live ? "NO PROFILE FOUND" : (ct.eliteRows.length - elitePlate.nMissing) + " SET" + (elitePlate.nMissing ? " // " + elitePlate.nMissing + " MISSING" : "")
                color: !elitePlate.live || elitePlate.nMissing ? Theme.info : Theme.plateText; font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(10, 15 * ct.s); font.letterSpacing: 2 * ct.s }
         Blurb { id: eb; x: 26 * ct.s; y: 56 * ct.s; width: parent.width - 52 * ct.s
-                text: elitePlate.live ? "The Bridge presses these Elite keys for you, so they need a key in Elite's own Controls. It reads your active profile and never changes it. A missing one shows a free key you could use: pick it, then COPY SUGGESTION."
+                text: elitePlate.live ? "The Bridge presses these Elite keys for you, so they need a key in Elite's own Controls. It reads your active profile and never changes it. A missing one shows a free key you could use: tap it to see how to set it in Elite."
                                       : "No active Elite key profile found. Start Elite once, then press RESCAN ELITE. Docking, launch and combat keys from the Bridge won't work until then." }
         Bezel {
             id: eBezel
             x: 16 * ct.s; y: eb.y + eb.height + 10 * ct.s
-            width: parent.width - 32 * ct.s; height: parent.height - y - 16 * ct.s
+            width: parent.width - 32 * ct.s; height: (howBox.visible ? howBox.y - 10 * ct.s : parent.height - 16 * ct.s) - y
             pad: 10 * ct.s
             readonly property real fs: Math.max(12, 22 * ct.s)
             PhosphorList {
@@ -283,6 +283,45 @@ Item {
                 }
             }
         }
+        // v84: how to set the picked key in Elite (replaces COPY SUGGESTION, which only put the
+        // key's name on the clipboard; in Elite you set a key by pressing it)
+        // Elite's own name and Ship Controls group for each key (from Elite's Options > Controls,
+        // 2026-11-17). Panel keys (INTERFACE ...) keep the Bridge's name until we have Elite's.
+        readonly property var eliteNames: ({
+            "GALAXY MAP": ["OPEN GALAXY MAP", "MODE SWITCHES"], "SYSTEM MAP": ["OPEN SYSTEM MAP", "MODE SWITCHES"],
+            "UI FOCUS": ["UI FOCUS", "MODE SWITCHES"], "EXTERNAL / LEFT PANEL": ["EXTERNAL PANEL", "MODE SWITCHES"],
+            "BOOST": ["ENGINE BOOST", "FLIGHT MISCELLANEOUS"],
+            "THROTTLE 100%": ["SET SPEED TO 100%", "FLIGHT THROTTLE"], "THROTTLE 0%": ["SET SPEED TO 0%", "FLIGHT THROTTLE"],
+            "HYPERSPACE / COMBINED FSD": ["TOGGLE FRAME SHIFT DRIVE (OR HYPERSPACE JUMP)", "FLIGHT MISCELLANEOUS"],
+            "SUPERCRUISE / COMBINED FSD": ["TOGGLE FRAME SHIFT DRIVE (OR SUPERCRUISE)", "FLIGHT MISCELLANEOUS"],
+            "LANDING GEAR": ["LANDING GEAR", ""], "RESET POWER DISTRIBUTION": ["BALANCE POWER DISTRIBUTION", ""],
+            "INCREASE SYS POWER": ["DIVERT POWER TO SYSTEMS", ""], "INCREASE ENG POWER": ["DIVERT POWER TO ENGINES", ""],
+            "INCREASE WEP POWER": ["DIVERT POWER TO WEAPONS", ""]
+        })
+        Rectangle {
+            id: howBox
+            readonly property var r: ct.pickedEliteRow
+            readonly property var en: r ? (elitePlate.eliteNames[String(r.label)] || [String(r.label), ""]) : ["", ""]
+            readonly property bool missing: r !== null && String(r.status) === "MISSING"
+            visible: elitePlate.live && elitePlate.nMissing > 0
+            x: 16 * ct.s; width: parent.width - 32 * ct.s
+            height: Math.max(74 * ct.s, howText.implicitHeight + 24 * ct.s)
+            y: parent.height - height - 16 * ct.s
+            radius: 6 * ct.s; color: "#141410"; border.color: missing ? Theme.info : "#3e3b32"; border.width: Math.max(1, 2 * ct.s)
+            Text {
+                id: howText
+                x: 16 * ct.s; width: parent.width - 32 * ct.s; anchors.verticalCenter: parent.verticalCenter
+                wrapMode: Text.WordWrap
+                color: howBox.missing ? Theme.plateText : Theme.dimText
+                font.family: Theme.labelFont; font.pixelSize: Math.max(10, 16 * ct.s); lineHeight: 1.15
+                text: !howBox.r ? "TAP A MISSING KEY ABOVE TO SEE HOW TO SET IT IN ELITE."
+                    : (!howBox.missing ? String(howBox.r.label) + " IS ALREADY SET IN ELITE: " + String(howBox.r.detail || "").toUpperCase() + "."
+                    : "TO SET " + String(howBox.r.label) + ":  1. IN ELITE, OPEN OPTIONS > CONTROLS > SHIP CONTROLS"
+                      + (howBox.en[1] ? " AND OPEN " + howBox.en[1] : "") + ".  2. FIND " + howBox.en[0]
+                      + " AND CLICK AN EMPTY SLOT.  3. PRESS " + (howBox.r.suggestion ? String(howBox.r.suggestion).toUpperCase() + " (FREE IN YOUR PROFILE)" : "A FREE KEY")
+                      + ".  4. APPLY, THEN PRESS RESCAN ELITE HERE.")
+            }
+        }
     }
 
     // ================================================================= ACTION DECK
@@ -300,7 +339,6 @@ Item {
         readonly property real divW: 40 * ct.s
         readonly property real keyGap: 14 * ct.s
         readonly property real keyW: (width - 26 * ct.s - cancelW - 40 * ct.s - 44 * ct.s - divW * 2 - keyGap * 8) / 7
-        readonly property bool hasSuggestion: ct.pickedEliteRow !== null && String(ct.pickedEliteRow.suggestion || "") !== ""
         Dymo { x: 26 * ct.s; y: 14 * ct.s; text: "ACTIONS // CONTROLS" }
         Row {
             x: 26 * ct.s; y: deck.keyY
@@ -320,15 +358,6 @@ Item {
                 title: "RESCAN ELITE"; legend: "AFTER CHANGING ELITE KEYS"
                 tooltip: "READ ELITE'S KEY PROFILE AGAIN"; tooltipDetail: "USE AFTER CHANGING CONTROLS IN ELITE"
                 onActivated: { bridge.requestCommand("setup_binds"); ct.notice("RESCANNING", "READING ELITE'S ACTIVE KEY PROFILE", "info") }
-            }
-            DeckKey {
-                width: deck.keyW * 1.2; height: deck.keyH
-                title: "COPY SUGGESTION"; legend: deck.hasSuggestion ? String(ct.pickedEliteRow.suggestion).toUpperCase() : "PICK A MISSING KEY"
-                keyState: deck.hasSuggestion ? "ready" : "unavailable"
-                unavailableReason: "PICK A MISSING KEY IN THE LIST FIRST"
-                tooltip: "COPY THE FREE KEY TO THE CLIPBOARD"; tooltipDetail: "THEN SET IT IN ELITE'S OWN CONTROLS"
-                onActivated: { bridge.copyTextToClipboard(String(ct.pickedEliteRow.suggestion)); ct.notice("COPIED", String(ct.pickedEliteRow.label) + " // " + String(ct.pickedEliteRow.suggestion).toUpperCase(), "ok") }
-                onDenied: (r) => ct.denied("NOTHING PICKED", r)
             }
         }
         Item {

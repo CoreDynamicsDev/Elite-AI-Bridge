@@ -29,7 +29,11 @@ Item {
             secretToggled(secretPack !== "")
         }
     }
-    function sound(n) { if (typeof bridge !== "undefined" && bridge && bridge.playDecorSound) bridge.playDecorSound(n) }
+    function sound(n) {
+        if (typeof bridge !== "undefined" && bridge && bridge.playDecorSound) bridge.playDecorSound(n)
+        // 2.0.8 achievement patches: DECORATED (a decoration clicked) and LOST CARGO (the secret)
+        if (typeof bridge !== "undefined" && bridge && bridge.noteAchievement) bridge.noteAchievement(n === "secret" ? "lostcargo" : "decorated")
+    }
     readonly property string shownPack: secretPack !== "" ? secretPack : packName
     readonly property var pack: shownPack !== "" ? Packs.PACKS[shownPack] : null
     // each holiday has its own click sound (frontend/sounds); the turkey always gobbles

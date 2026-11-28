@@ -13,6 +13,7 @@ Item {
     property bool latched: false          // kept for old callers: pressed in, not lit
     property bool pip: true               // lit window (views, modules)
     property bool centered: false         // small pick-one keys (no window, face lights)
+    property bool fitTitle: false         // half-width module keys: shrink a long title to fit the key
     property string tooltip: ""
     property bool available: true
     property string unavailableReason: ""
@@ -60,14 +61,26 @@ Item {
                         gradient: Gradient { GradientStop { position: 0; color: "#ccffda" } GradientStop { position: 1; color: "#4fe07a" } } }
         }
         Glow { target: win; color: "#46ff82"; spread: 14 * pb.u; radius: 3; intensity: pb.on && win.visible ? 0.8 : 0 }
+        Text {
+            id: probe
+            visible: false
+            text: pb.title.toUpperCase()
+            font.family: Theme.labelFont; font.weight: Font.DemiBold
+            font.pixelSize: (pb.sub !== "" ? 25 : 20) * pb.u; font.letterSpacing: 2.5 * pb.u
+        }
         Column {
             anchors.verticalCenter: parent.verticalCenter
             x: pb.centered ? (parent.width - width) / 2 : ((win.visible && !pb.windowRight) ? win.x + win.width + 14 * pb.u : 16 * pb.u)
             spacing: 1
             Text {
+                id: titleText
                 text: pb.title.toUpperCase()
                 font.family: Theme.labelFont; font.weight: Font.DemiBold
-                font.pixelSize: (pb.sub !== "" ? 25 : 20) * pb.u; font.letterSpacing: (pb.centered ? 2 : 4) * pb.u
+                // fitTitle: same size as before unless the title is wider than the key, then
+                // shrink size and spacing together until it fits (probe measures the full width)
+                readonly property real fitK: pb.fitTitle ? Math.min(1, Math.max(0.5, (cap.width - parent.x - 12 * pb.u) / Math.max(1, probe.implicitWidth))) : 1
+                font.pixelSize: (pb.sub !== "" ? 25 : 20) * pb.u * fitK
+                font.letterSpacing: (pb.centered ? 2 : (pb.fitTitle ? 2.5 : 4)) * pb.u * fitK
                 color: pb.on ? "#eaffef" : (pb.latched ? "#e8e4d8" : "#d9d4c4")
                 style: pb.faceLit ? Text.Outline : Text.Normal; styleColor: "#3346ff82"
             }

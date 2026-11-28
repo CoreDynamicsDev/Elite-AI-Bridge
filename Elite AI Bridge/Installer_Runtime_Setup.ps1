@@ -27,6 +27,7 @@ function Log([string]$Text) {
 
 # One short line for the installer window (and the console when run from START_HERE.bat).
 $script:LastStatus = ""
+$script:VoiceBlocked = $false
 function Status([string]$Text) {
     if ($Text -eq $script:LastStatus) { return }
     $script:LastStatus = $Text
@@ -186,6 +187,31 @@ try {
 
     Log "Preparing Supertonic neural voice. The first setup can pause here while the model downloads..."
     Status "Step 4 of 4: Downloading the ship's voice..."
+    # 2026-11-15 (GitHub issue #4): fetch only the voice files the Bridge needs, one at a time,
+    # with patient retries (prepare_voice.py). Supertonic's own download below then finds them
+    # and downloads nothing. If the careful download can't finish, the standard one still runs.
+    $voiceHelper = Join-Path $InstallRoot "prepare_voice.py"
+    $voicePart = Join-Path $env:USERPROFILE ".cache\.supertonic3.partial"
+    if (Test-Path $voiceHelper) {
+        $code = Run-Watched $VenvPython "`"$voiceHelper`"" {
+            param($o)
+            $line = ""
+            try { $line = [string](Get-Content -Path $o -Tail 1 -ErrorAction SilentlyContinue) } catch {}
+            $mb = Folder-MB $voicePart
+            if ($line -match '^voice file (\d+) of (\d+)') { Status "Step 4 of 4: Downloading the ship's voice: file $($Matches[1]) of $($Matches[2]), $mb MB so far..." }
+            else { Status "Step 4 of 4: Downloading the ship's voice: starting..." }
+            "$line|$mb"
+        } 300
+        if ($script:Stalled) { Log "The careful voice download stopped making progress; trying the standard download." }
+        elseif ($code -eq 5) {
+            # 2026-11-20 (issue #4): the network blocks or can't reach huggingface.co. Try the
+            # standard download once anyway; if it fails too, say so in plain words below.
+            $script:VoiceBlocked = $true
+            Log "huggingface.co, where the ship's voice downloads from, can't be reached from this network; trying the standard download once."
+        }
+        elseif ($code -ne 0) { Log "The careful voice download didn't finish (code $code); trying the standard download." }
+        else { Log "Voice files downloaded." }
+    }
     $hf = $env:HF_HOME
     if (-not $hf) { $hf = Join-Path $env:USERPROFILE ".cache\huggingface" }
     $hfStart = Folder-MB $hf
@@ -196,8 +222,15 @@ try {
         else { Status "Step 4 of 4: Downloading the ship's voice: starting..." }
         $mb
     } 240
-    if ($script:Stalled) { throw "The ship's voice download stopped making progress for 4 minutes." }
-    if ($code -ne 0) { throw "Supertonic installed, but its neural voice model could not be prepared." }
+    $blockedMsg = "The ship's voice couldn't be downloaded: huggingface.co is blocked or unreachable on this network. Connect to another network (a phone hotspot works), then run Repair Elite AI Bridge from the Start menu."
+    if ($script:Stalled) {
+        if ($script:VoiceBlocked) { throw $blockedMsg }
+        throw "The ship's voice download stopped making progress for 4 minutes."
+    }
+    if ($code -ne 0) {
+        if ($script:VoiceBlocked) { throw $blockedMsg }
+        throw "Supertonic installed, but its neural voice model could not be prepared."
+    }
 
     "ready" | Set-Content -Path $ReadyMarker
     Status "All set. Elite AI Bridge is ready."

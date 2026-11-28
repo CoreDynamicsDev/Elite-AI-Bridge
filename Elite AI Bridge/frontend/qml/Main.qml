@@ -149,7 +149,7 @@ Window {
         lastUiPageHintSerial = serial
         if (introVisible) return
         var page = Number(bridge.uiPageHint)
-        if (page < 0 || page > 11) return
+        if (page < 0 || page === 12 || page > 16) return
         currentPage = page
         var workspace = String(bridge.uiWorkspaceHint || "").toLowerCase()
         if (page === 2) {
@@ -161,10 +161,19 @@ Window {
         }
     }
 
+    // module column (v80): which Combat view is up, and opening Combat on a given view
+    readonly property int combatView: combatPage.utilityMode
+    function openCombatView(mode) {
+        currentPage = 2
+        combatPage.utilityMode = mode
+    }
+
     function uiPageName(page) {
         if (page === 5) return "COMMANDER"
         if (page === 13) return "MINING"
         if (page === 14) return "ENGINEERING"
+        if (page === 15) return "MISSIONS"
+        if (page === 16) return "PATCHES"
         if (page === 6) return "SETUP > VOICE & AI"
         if (page === 7) return "SETUP > SOUND"
         if (page === 8) return "SETUP > STATUS"
@@ -437,11 +446,17 @@ Window {
         if (page === 0) {
             if (step === 0) return nav.guideTarget
             var moduleIndex = step - 1
-            // match by page, so modules without a tour step (MINING) don't shift the highlights
+            // match by page, so modules without a tour step (MINING) don't shift the highlights.
+            // Grouped column (v80): a page inside a group lights its own half-width key.
             if (moduleIndex >= 0 && moduleIndex < firstOrientationPages.length) {
+                var want = firstOrientationPages[moduleIndex]
                 for (var i = 0; i < nav.moduleRepeater.count; i++) {
                     var it = nav.moduleRepeater.itemAt(i)
-                    if (it && it.page === firstOrientationPages[moduleIndex]) return it
+                    if (it && it.page === want) return it
+                }
+                for (var j = 0; j < nav.moduleRepeater.count; j++) {
+                    var pr = nav.moduleRepeater.itemAt(j)
+                    if (pr && pr.pair && pr.visible && pr.pages.indexOf(want) >= 0) return pr.targetFor(want)
                 }
             }
             return nav.guideTarget
@@ -457,6 +472,8 @@ Window {
         if (page === 8) return step === 0 ? setupStatusPage.checkTarget : (step === 1 ? setupStatusPage.sideTarget : setupStatusPage.deckTarget)
         if (page === 11) return step === 0 ? setupAutomationPage.dockTarget : (step === 1 ? setupAutomationPage.combatTarget : (step === 2 ? setupAutomationPage.aiTarget : setupAutomationPage.deckTarget))
         if (page === 9) return step === 0 ? setupDisplayPage.windowTarget : (step === 1 ? setupDisplayPage.fxTarget : (step === 2 ? setupDisplayPage.overlayTarget : setupDisplayPage.deckTarget))
+        if (page === 16) return [patchesPage.listTarget, patchesPage.cardTarget, patchesPage.deckTarget][Math.max(0, Math.min(2, step))]
+        if (page === 15) return [missionsPage.lampsTarget, missionsPage.listTarget, missionsPage.cardTarget, missionsPage.sessionTarget, missionsPage.deckTarget][Math.max(0, Math.min(4, step))]
         if (page === 14) return [engineeringPage.modulesTarget, engineeringPage.engineersTarget, engineeringPage.matsTarget][Math.max(0, Math.min(2, step))]
         if (page === 13) return [miningPage.rockTarget, miningPage.tilesTarget, miningPage.haulTarget, miningPage.sellTarget, miningPage.ringsTarget, miningPage.rhinoTarget, miningPage.deckTarget][Math.max(0, Math.min(6, step))]
         if (page === 10) return step === 0 ? setupControlsPage.pttTarget : (step === 1 ? setupControlsPage.commandsTarget : (step === 2 ? setupControlsPage.eliteTarget : setupControlsPage.deckTarget))
@@ -815,6 +832,7 @@ Window {
     // Header assembly (every page).
     ChassisHeader {
         id: header
+        z: 10   // 2.0.8: hover labels (patch, lamps) draw over the pages below; decor and help stay above
         x: root.m; y: root.m
         width: root.width-root.m*2; height: root.topH
         app: root
@@ -823,6 +841,7 @@ Window {
         noticeLevel: root.deckNoticeLevel
         onUpdatePressed: root.currentPage = 8
         onDeliveriesPressed: { root.currentPage = 5; commanderPage.showDeliveries() }
+        onPatchPressed: root.currentPage = 16                                          // 2.0.8: PATCHES
         onTitleTapped: holidayDecor.titleTap()
         onMasterCautionPressed: {
             // Setup problems are listed on SETUP > SYSTEM. Flight alerts are already on the header screen.
@@ -934,6 +953,48 @@ Window {
         id: engineeringPage
         objectName: "engineeringPage"
         visible: root.currentPage === 14
+        x: identity.x; y: identity.y+identity.height+root.gap
+        width: identity.width; height: root.height-y-root.m
+        app: root
+        onDenied: (title, reason) => root.showDeckNotice(title, reason)
+        onNotice: (title, detail, level) => root.showDeckNotice(title, detail, level)
+    }
+
+    // PATCHES (page 16), 2.0.8: supporter and achievement patches; pick the one on the header.
+    Patches {
+        id: patchesPage
+        objectName: "patchesPage"
+        visible: root.currentPage === 16
+        x: identity.x; y: identity.y+identity.height+root.gap
+        width: identity.width; height: root.height-y-root.m
+        app: root
+        onDenied: (title, reason) => root.showDeckNotice(title, reason)
+        onNotice: (title, detail, level) => root.showDeckNotice(title, detail, level)
+    }
+    function openSupporterCode() { currentPage = 8; setupStatusPage.supOpen = true }
+    // 2.0.8: a new achievement patch. The notice always shows; the sound follows Setup >
+    // Automation > PATCH EARNED (the backend says it on Balanced and Talkative).
+    property int patchSerialSeen: -1
+    Connections {
+        target: bridge
+        function onStateChanged() {
+            var a = bridge.achievements || ({})
+            var n = Number(a.unlockSerial || 0)
+            if (root.patchSerialSeen < 0) { root.patchSerialSeen = n; return }
+            if (n > root.patchSerialSeen) {
+                root.patchSerialSeen = n
+                var last = a.last || ({})
+                root.showDeckNotice("PATCH EARNED", String(last.name || "NEW PATCH") + " // COMMANDER > PATCHES", "ok")
+                if (bridge.setupPatchVoice) bridge.playDecorSound("harp")
+            }
+        }
+    }
+
+    // MISSIONS (page 15), v80 2026-11-17: active missions soonest first, the picked one, this session.
+    Missions {
+        id: missionsPage
+        objectName: "missionsPage"
+        visible: root.currentPage === 15
         x: identity.x; y: identity.y+identity.height+root.gap
         width: identity.width; height: root.height-y-root.m
         app: root

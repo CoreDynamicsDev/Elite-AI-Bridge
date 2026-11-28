@@ -13,21 +13,65 @@ Item {
 
     readonly property real s: Theme.s
 
-    // [title, subtitle, page]. Order = the guided tour order (firstOrientationPages in Main.qml).
+    // Grouped column (v80, 2026-11-17). [title, subtitle, page] for a single module, or
+    // [title, subtitle, -1, [[name, page], ...]] for a group. Only the group holding the page
+    // you're on is open; its pages sit two to a row under the header. EXOBIOLOGY waits here
+    // (page 99, hidden) until that page exists. A child can carry a view: BOUNTIES is the
+    // Combat page on its Bounty Hunting view (view 1); COMBAT is the Tactical view (view 0).
     readonly property var modules: [
         ["FLIGHT DECK", "SHIP + ROUTE + LOG", 0],
-        ["COMBAT", "THREAT ANALYSIS", 2],
-        ["TRADE", "MARKETS & GOODS", 3],
         ["NAVIGATION", "ROUTE COMPUTER", 1],
-        ["COLONIZATION", "SYSTEM DEVELOPMENT", 4],
-        ["COMMANDER", "RECORDS + CARGO", 5],
-        ["MINING", "RINGS + HAUL", 13],
-        ["ENGINEERING", "MODULES + MATERIALS", 14],
+        ["ACTIVITIES", "COMBAT, TRADE, MISSIONS + 3", -1,
+            [["COMBAT", 2, 0], ["BOUNTIES", 2, 1], ["TRADE", 3], ["MISSIONS", 15], ["MINING", 13], ["COLONY", 4]]],
+        ["COMMANDER", "RECORDS, ENGINEERING + 1", -1,
+            [["RECORDS", 5], ["ENGINEERING", 14], ["PATCHES", 16]]],
         ["SETUP", "SYSTEM SETTINGS", 8]
     ]
+    // last key used in each group ({group: child index}), so the header takes you back there
+    property var groupLast: ({})
+    function groupPages(gi) { var g = modules[gi][3] || []; var out = []; for (var i = 0; i < g.length; i++) out.push(g[i][1]); return out }
+    function groupOpen(gi) { var ps = groupPages(gi); for (var i = 0; i < ps.length; i++) if (col.isActive(ps[i])) return true; return false }
+    function groupTarget(gi) {
+        var ps = groupPages(gi)
+        for (var i = 0; i < ps.length; i++) if (col.isActive(ps[i])) return ps[i]
+        var last = col.groupLast[gi]
+        return ps[(last !== undefined && last < ps.length) ? last : 0]
+    }
+    // is this child key the one on screen (page, and view when it has one)
+    function childActive(c) {
+        if (!c || !col.isActive(c[1])) return false
+        return c.length < 3 || c[2] < 0 || col.app.combatView === c[2]
+    }
+    function pickChild(gi, c) {
+        var kids = modules[gi][3] || []
+        for (var i = 0; i < kids.length; i++)
+            if (kids[i][0] === c[0]) { var m = Object.assign({}, col.groupLast); m[gi] = i; col.groupLast = m }
+        if (c.length >= 3 && c[2] >= 0) col.app.openCombatView(c[2])
+        else col.modulePicked(c[1])
+    }
+    function pickHeader(gi) {
+        var kids = modules[gi][3] || []
+        for (var i = 0; i < kids.length; i++) if (col.childActive(kids[i])) return
+        var last = col.groupLast[gi]
+        col.pickChild(gi, kids[(last !== undefined && last < kids.length) ? last : 0])
+    }
+    function pick(page) { col.modulePicked(page) }
+    // Static rows (built once, so tour highlights never point at a deleted button):
+    // top modules, group headers, and every group's pages two to a row (hidden while closed).
+    readonly property var rows: {
+        var out = []
+        for (var i = 0; i < modules.length; i++) {
+            var m = modules[i]
+            if (m[2] >= 0) { out.push({ kind: "top", title: m[0], sub: m[1], page: m[2], group: -1 }); continue }
+            out.push({ kind: "group", title: m[0], sub: m[1], page: -1, group: i })
+            for (var j = 0; j < m[3].length; j += 2)
+                out.push({ kind: "pair", group: i, page: -1, a: m[3][j], b: (j + 1 < m[3].length ? m[3][j + 1] : null) })
+        }
+        return out
+    }
     // "?" beside a module: go to that page (if needed) and play its spoken walkthrough
     function startTour(page, tourPage) {
-        if (!col.isActive(page)) { col.modulePicked(page); tourPage = page === 0 ? 12 : page }
+        if (!col.isActive(page)) { col.pick(page); tourPage = page === 0 ? 12 : page }
         bridge.markTourWatched(page)
         Qt.callLater(function () { bridge.startPageHelp(tourPage) })
     }
@@ -55,33 +99,67 @@ Item {
         spacing: 9 * col.s
         Repeater {
             id: rep
-            model: col.modules
+            model: col.rows
             // module button + its own small "?" tour button (2026-10-10). The dot under the "?"
             // is amber until that page's tour has been watched once.
             Item {
                 id: row
-                width: buttons.width; height: Math.max(38, 68 * col.s)      // 9 modules (2026-10-28)
+                required property var modelData
+                readonly property bool pair: modelData.kind === "pair"
+                readonly property bool isGroup: modelData.kind === "group"
+                readonly property bool open: modelData.group >= 0 && col.groupOpen(modelData.group)
+                visible: !pair || open
+                width: buttons.width
+                height: !visible ? 0 : (pair ? Math.max(30, 50 * col.s) : Math.max(38, 68 * col.s))
                 readonly property real tourW: 58 * col.s
-                readonly property int page: modelData[2]
-                // Flight Deck plays its own tour (help page 12); Setup plays the tab you're on
-                readonly property int tourPage: page === 0 ? 12 : (page === 8 && col.isActive(8) ? col.app.currentPage : page)
-                readonly property bool watched: (bridge.tourWatched || []).indexOf(page) >= 0
+                readonly property real gap: 8 * col.s
+                // pages this row stands for (the full tour finds buttons by these)
+                readonly property int page: isGroup ? -1 : modelData.page
+                readonly property var pages: pair ? [modelData.a[1]].concat(modelData.b ? [modelData.b[1]] : [])
+                                                  : (isGroup ? col.groupPages(modelData.group) : [modelData.page])
+                // the button to light for one page during the full tour
+                function targetFor(p) {
+                    if (pair) return (modelData.b && p === modelData.b[1]) ? keyB : keyA
+                    return row
+                }
+                // what "?" tours: Flight Deck plays help page 12; Setup the tab you're on; a group the page you're on in it
+                readonly property int tourModule: isGroup ? col.groupTarget(modelData.group) : page
+                readonly property int tourPage: tourModule === 0 ? 12 : (tourModule === 8 && col.isActive(8) ? col.app.currentPage : tourModule)
+                readonly property bool watched: (bridge.tourWatched || []).indexOf(tourModule) >= 0
                 LitButton {
-                    width: parent.width - row.tourW - 8 * col.s; height: parent.height
-                    title: modelData[0]; sub: modelData[1]
-                    on: col.isActive(modelData[2])
-                    onActivated: col.modulePicked(modelData[2])
+                    visible: !row.pair
+                    width: parent.width - row.tourW - row.gap; height: parent.height
+                    title: row.isGroup ? row.modelData.title + (row.open ? "  \u25BE" : "  \u25B8") : (row.modelData.title || "")
+                    sub: row.modelData.sub || ""
+                    on: row.isGroup ? false : col.isActive(row.page)
+                    tooltip: row.isGroup && !row.open ? "OPEN " + row.modelData.title : ""
+                    onActivated: { if (row.isGroup) col.pickHeader(row.modelData.group); else col.pick(row.page) }
                 }
                 LitButton {
+                    visible: !row.pair
                     x: parent.width - row.tourW; width: row.tourW; height: parent.height
                     title: "?"; pip: false; centered: true
                     tooltip: "TOUR THIS PAGE"
                     available: !col.app.firstOrientationActive
                     unavailableReason: "THE FULL TOUR IS RUNNING"
-                    onActivated: col.startTour(row.page, row.tourPage)
+                    onActivated: col.startTour(row.tourModule, row.tourPage)
                     Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - 16 * col.s
                                 width: 9 * col.s; height: width; radius: width / 2
                                 color: row.watched ? "#1a1c18" : Theme.info; border.color: "#0a0a09"; border.width: 1 }
+                }
+                // two pages side by side inside an open group
+                Row {
+                    visible: row.pair
+                    x: 18 * col.s; spacing: row.gap
+                    readonly property real w: (row.width - 18 * col.s - row.gap) / 2
+                    LitButton { id: keyA; width: parent.w; height: row.height; fitTitle: true
+                                title: row.pair ? row.modelData.a[0] : ""
+                                on: row.pair && col.childActive(row.modelData.a)
+                                onActivated: col.pickChild(row.modelData.group, row.modelData.a) }
+                    LitButton { id: keyB; visible: row.pair && row.modelData.b !== null; width: parent.w; height: row.height; fitTitle: true
+                                title: row.pair && row.modelData.b ? row.modelData.b[0] : ""
+                                on: row.pair && row.modelData.b !== null && col.childActive(row.modelData.b)
+                                onActivated: col.pickChild(row.modelData.group, row.modelData.b) }
                 }
             }
         }

@@ -2,6 +2,7 @@
 // LED clock, TIP, HELP (guided tour) and EXIT. Reads the same bridge state as v1.0.1.
 import QtQuick
 import "../skin"
+import "../skin/patches/Patches.js" as PatchCat
 
 Item {
     id: hdr
@@ -13,6 +14,7 @@ Item {
     signal titleTapped()
     signal updatePressed()
     signal deliveriesPressed()
+    signal patchPressed()
 
     // 2026-10-25: the status screen shows the next delivery when nothing more important is
     // going on (the update has its own tag beside the version, so it no longer takes the screen)
@@ -124,14 +126,61 @@ Item {
             RetroToolTip { text: "UPDATE AVAILABLE // " + bridge.updateLatestVersion + " // CLICK FOR WHAT'S NEW"; shown: updHover.containsMouse; x: 0; y: parent.height + 10 * hdr.s }
         }
     }
-    Rectangle { id: groove1; x: titleBlock.x + titleBlock.width + 34 * hdr.s; y: parent.height * 0.18; width: 3 * hdr.s; height: parent.height * 0.64; color: "#1b1a16"; border.color: "#5e5a4c"; border.width: 1 }
+    // ---------- 2.0.8: supporter / test pilot patch beside the title, on every page.
+    // Only shows with a good supporter code. Test pilots show the test pilot patch first;
+    // the PATCHES page (later in 2.0.8) lets the pilot pick which one, or none.
+    // Which one: Commander > PATCHES (bridge.activePatch); AUTO = test pilot, else highest tier.
+    readonly property var headerPatch: PatchCat.headerPatch(String(bridge.activePatch),
+            PatchCat.supporterList(bridge.supporterOk, bridge.supporterTier, bridge.supporterTestPilot, bridge.supporterPatchTest)
+                .concat(PatchCat.unlockAll((bridge.achievements && bridge.achievements.patches) ? bridge.achievements.patches : [], bridge.supporterPatchTest)))
+    readonly property string patchKey: headerPatch ? headerPatch.key : ""
+    readonly property string patchTapeText: patchKey === "testpilot" ? "TEST PILOT // " + bridge.supporterYear
+                                           : (patchKey === "supporter" ? "SUPPORTER // " + bridge.supporterYear
+                                           : (headerPatch && headerPatch.kind !== "supporter" ? String(headerPatch.name)
+                                           : String(headerPatch ? headerPatch.name : "") + " SUPPORTER"))
+    readonly property string patchTip: {
+        var who = bridge.supporterName ? " // " + String(bridge.supporterName).toUpperCase() : ""
+        if (patchKey === "testpilot") return "OFFICIAL TEST PILOT // " + bridge.supporterYear + who
+        if (headerPatch && headerPatch.kind !== "supporter") return String(headerPatch.name) + " // " + String(headerPatch.how || "").toUpperCase() + " // CLICK FOR PATCHES"
+        var head = (bridge.supporterFounding ? "FOUNDING " : "") + "SUPPORTER"
+        return head + (patchKey !== "supporter" && headerPatch ? " // " + headerPatch.name : "") + " // " + bridge.supporterYear + who
+    }
+    Item {
+        id: patchBox
+        visible: hdr.patchKey !== ""
+        x: titleBlock.x + titleBlock.width + 26 * hdr.s
+        width: visible ? Math.max(patchImg.width, patchTape.width) : 0
+        height: parent.height
+        Item {
+            id: patchImg
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: (parent.height - height - patchTape.height + 6 * hdr.s) / 2
+            width: 82 * hdr.s; height: width
+            Rectangle { visible: hdr.headerPatch && hdr.headerPatch.kind === "supporter" && hdr.patchKey !== "testpilot"; anchors.fill: parent; anchors.margins: -2 * hdr.s; radius: width / 2; color: "#000000"; opacity: 0.35; y: 3 * hdr.s }
+            Image { anchors.fill: parent; source: hdr.headerPatch ? "../skin/patches/" + hdr.headerPatch.art : ""
+                    sourceSize: Qt.size(width * 2, height * 2); smooth: true; mipmap: true
+                    scale: patchHover.containsMouse ? 1.05 : 1.0
+                    Behavior on scale { NumberAnimation { duration: 120 } } }
+        }
+        Dymo {
+            id: patchTape
+            small: true
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: patchImg.y + patchImg.height - 6 * hdr.s
+            text: hdr.patchTapeText
+        }
+        MouseArea { id: patchHover; anchors.fill: parent; anchors.margins: -4 * hdr.s; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    onClicked: hdr.patchPressed() }
+        RetroToolTip { text: hdr.patchTip; shown: patchHover.containsMouse; x: 0; y: parent.height - 4 * hdr.s }
+    }
+    Rectangle { id: groove1; x: (patchBox.visible ? patchBox.x + patchBox.width : titleBlock.x + titleBlock.width) + 34 * hdr.s; y: parent.height * 0.18; width: 3 * hdr.s; height: parent.height * 0.64; color: "#1b1a16"; border.color: "#5e5a4c"; border.width: 1 }
 
     // ---------- status lamps
     Row {
         id: lampRow
         x: groove1.x + 34 * hdr.s
         anchors.verticalCenter: parent.verticalCenter
-        spacing: 34 * hdr.s
+        spacing: (patchBox.visible ? 18 : 34) * hdr.s
         Repeater {
             model: [
                 { name: "LINK",  lit: bridge.connected ? "g" : "a",

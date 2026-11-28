@@ -1,6 +1,7 @@
 // SETUP > STATUS (page 8). Start here: is everything working, and where to fix what isn't.
 // Plain layout on purpose (setup-plan.md): title, one sentence, controls. No animation.
 import QtQuick
+import QtQuick.Dialogs
 import "../skin"
 
 Item {
@@ -26,6 +27,7 @@ Item {
         { key: "ELITE GAME DATA", name: "ELITE IS RUNNING", tab: -1, hint: "START ELITE DANGEROUS AND LOAD INTO THE GAME" },
         { key: "PUSH-TO-TALK", name: "PUSH TO TALK", tab: 10, hint: "" },
         { key: "ELITE KEYBOARD CONTROLS", name: "ELITE KEYS THE BRIDGE NEEDS", tab: 10, hint: "" },
+        { key: "ELITE KEY PROFILE", name: "ELITE KEY PROFILE", tab: -1, hint: "" },
         { key: "MICROPHONE", name: "MICROPHONE", tab: 7, hint: "" },
         { key: "SPEAKERS / OUTPUT", name: "SPEAKERS", tab: 7, hint: "" },
         { key: "AI CO-PILOT / OPENAI", name: "AI CO-PILOT", tab: 6, hint: "" },
@@ -51,6 +53,11 @@ Item {
             var r = byKey[plan[j].key]
             if (!r) continue
             var row = { name: plan[j].name, tab: plan[j].tab, hint: plan[j].hint, status: String(r.status), detail: String(r.detail || ""), kind: kind(r.status) }
+            // 2.0.8: no journals where the Bridge looked: say so, and offer the folder picker (tab -2)
+            if (plan[j].key === "ELITE GAME DATA" && !bridge.journalFound) {
+                row.name = "ELITE JOURNALS"; row.hint = ""; row.tab = -2; row.kind = "bad"; row.status = "NOT FOUND"
+                row.detail = bridge.journalPickError !== "" ? bridge.journalPickError : String(r.detail || "")
+            }
             // push to talk only does something with the AI co-pilot, so without it it's optional, not red
             if (plan[j].key === "PUSH-TO-TALK" && String(bridge.bridgeMode) === "CORE" && row.kind !== "ok") {
                 row.kind = "off"; row.status = "OFF"; row.detail = "ONLY NEEDED WITH THE AI CO-PILOT"; row.tab = -1
@@ -73,6 +80,33 @@ Item {
         bridge.requestCommand("audio_rescan")
         checkDone.restart()
     }
+
+    // mouse wheel for a notes box: three lines a notch (a Flickable's own wheel jumps a whole box)
+    component WheelArea3: MouseArea {
+        property Flickable target
+        property real lineH: 16
+        anchors.fill: parent
+        acceptedButtons: Qt.NoButton
+        onWheel: (w) => {
+            var steps = w.angleDelta.y / 120
+            var maxY = Math.max(0, target.contentHeight - target.height)
+            target.contentY = Math.max(0, Math.min(maxY, target.contentY - steps * lineH * 3.3))
+        }
+    }
+    property bool notesOpen: false
+    property bool supOpen: false            // 2.0.8: supporter code panel
+
+    // 2.0.8 (issue #8): pick the Elite journal folder when the Bridge can't find it
+    FolderDialog {
+        id: journalPicker
+        title: "Pick the folder with Elite's Journal files (Saved Games > Frontier Developments > Elite Dangerous)"
+        onAccepted: {
+            var p = decodeURIComponent(String(selectedFolder).replace(/^file:\/{2,3}/, ""))
+            bridge.setSetupValue("journal_dir", p)
+            st.notice("CHECKING THAT FOLDER", p.toUpperCase(), "info")
+        }
+    }
+    onVisibleChanged: if (!visible) { notesOpen = false; supOpen = false }
 
     component Caption: Text {
         color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(8, 13 * st.s); font.letterSpacing: 3 * st.s
@@ -144,12 +178,16 @@ Item {
                         }
                         LitButton {
                             id: fixKey
-                            visible: (modelData.kind === "bad" || modelData.kind === "wait") && modelData.tab >= 0
+                            visible: (modelData.kind === "bad" || modelData.kind === "wait") && (modelData.tab >= 0 || modelData.tab === -2)
                             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                             width: 290 * st.s; height: Math.min(parent.height * 0.85, 58 * st.s)
                             centered: true
-                            title: "FIX ON " + st.tabNames[modelData.tab]
-                            onActivated: if (st.app) st.app.currentPage = modelData.tab
+                            title: modelData.tab === -2 ? "FIND FOLDER" : "FIX ON " + st.tabNames[modelData.tab]
+                            tooltip: modelData.tab === -2 ? "PICK THE FOLDER WITH ELITE'S JOURNAL FILES" : ""
+                            onActivated: {
+                                if (modelData.tab === -2) { journalPicker.open(); return }
+                                if (st.app) st.app.currentPage = modelData.tab
+                            }
                         }
                     }
                 }
@@ -173,6 +211,14 @@ Item {
             width: parent.width; height: sideCol.h1
             screwSize: 13 * st.s
             Dymo { x: 26 * st.s; y: 14 * st.s; text: "WHAT THE BRIDGE CALLS YOU" }
+            // 2.0.8: supporters and test pilots paste their code here
+            LitButton {
+                anchors.right: parent.right; anchors.rightMargin: 26 * st.s; y: 10 * st.s
+                width: 230 * st.s; height: 40 * st.s; centered: true
+                title: "SUPPORTER CODE"; on: bridge.supporterOk
+                tooltip: bridge.supporterOk ? "Your supporter code is in. Thank you." : "Got a supporter or test pilot code by email? Paste it here, or on Commander > PATCHES."
+                onActivated: st.supOpen = true
+            }
             Blurb { x: 26 * st.s; y: 54 * st.s; width: parent.width - 52 * st.s
                     visible: y + height <= nameBox.y + 2 * st.s      // hides on small screens rather than slide under the name box
                     text: "The ship's voice uses this when it talks to you, like \"Docking granted, " + (nameInput.text.trim() !== "" ? nameInput.text.trim() : "Commander") + ".\"" }
@@ -280,6 +326,7 @@ Item {
                     x: 14 * st.s; y: updHead.y + updHead.height + 6 * st.s
                     width: updHead.width; height: updBezel.height - 2 * updBezel.pad - y - 6 * st.s
                     clip: true; contentHeight: notesText.height; boundsBehavior: Flickable.StopAtBounds
+                    interactive: false          // the wheel area below scrolls it, three lines a notch
                     Text {
                         id: notesText
                         width: notesFlick.width; wrapMode: Text.WordWrap; textFormat: Text.PlainText
@@ -287,8 +334,9 @@ Item {
                               ? (bridge.updateNotes !== "" ? "WHAT'S NEW\n" + String(bridge.updateNotes) : "WHAT'S NEW IS ON THE RELEASE PAGE.")
                               : "EACH TIME IT STARTS, AND EVERY 6 HOURS WHILE OPEN, THE BRIDGE ASKS GITHUB IF THERE IS A NEWER VERSION. IT NEVER DOWNLOADS OR INSTALLS ANYTHING BY ITSELF."
                         color: updPlate.avail ? Theme.phosphor : Theme.dimText
-                        font.family: Theme.crtFont; font.pixelSize: updPlate.fs * 0.8
+                        font.family: Theme.crtFont; font.pixelSize: updPlate.fs * 0.95
                     }
+                    WheelArea3 { target: notesFlick; lineH: notesText.font.pixelSize }
                 }
             }
             Row {
@@ -296,16 +344,32 @@ Item {
                 x: 26 * st.s; y: parent.height - height - 14 * st.s
                 spacing: 14 * st.s
                 height: 44 * st.s
+                // keys share the plate's width so four always fit (DOWNLOAD a little wider)
+                readonly property int n: (updPlate.avail ? 1 : 0) + (updPlate.avail && bridge.updateNotes !== "" ? 1 : 0) + 2
+                readonly property real kw: Math.min(220 * st.s, (updPlate.width - 52 * st.s - spacing * (n - 1)) / (n + 0.25))
                 LitButton {
                     visible: updPlate.avail
-                    width: 230 * st.s; height: parent.height; centered: true
+                    width: updKeys.kw * 1.25; height: parent.height; centered: true
                     title: "DOWNLOAD " + bridge.updateLatestVersion
                     onActivated: { bridge.openUpdatePage(); st.notice("OPENING THE RELEASE PAGE", "DOWNLOAD THE INSTALLER AND RUN IT // YOUR SETTINGS ARE KEPT", "info") }
                 }
                 LitButton {
-                    width: 200 * st.s; height: parent.height; centered: true
+                    visible: updPlate.avail && bridge.updateNotes !== ""
+                    width: updKeys.kw; height: parent.height; centered: true
+                    title: "WHAT'S NEW"
+                    tooltip: "READ THE UPDATE NOTES"
+                    onActivated: st.notesOpen = true
+                }
+                LitButton {
+                    width: updKeys.kw; height: parent.height; centered: true
                     title: "CHECK NOW"
                     onActivated: bridge.checkForUpdatesNow()
+                }
+                LitButton {
+                    width: updKeys.kw; height: parent.height; centered: true
+                    title: "WEBSITE"
+                    tooltip: "ELITEAIBRIDGE.COM"
+                    onActivated: { Qt.openUrlExternally("https://eliteaibridge.com"); st.notice("OPENING THE WEBSITE", "ELITEAIBRIDGE.COM", "info") }
                 }
             }
         }
@@ -431,5 +495,97 @@ Item {
                 onActivated: bridge.requestCommand("cancel")
             }
         }
+    }
+
+    // ================================================================= WHAT'S NEW (v82)
+    // Large reading panel for the update notes, over the whole Status page.
+    Item {
+        id: notesPanel
+        anchors.fill: parent
+        visible: st.notesOpen
+        z: 50
+        Rectangle { anchors.fill: parent; color: "#000000"; opacity: 0.72 }
+        MouseArea { anchors.fill: parent; onClicked: st.notesOpen = false }       // click outside closes
+        Plate {
+            id: np
+            anchors.centerIn: parent
+            width: parent.width * 0.86; height: parent.height * 0.9
+            screwSize: 13 * st.s
+            MouseArea { anchors.fill: parent }                                      // clicks inside stay inside
+            Dymo { x: 26 * st.s; y: 14 * st.s; text: "WHAT'S NEW // " + bridge.updateLatestVersion }
+            LitButton {
+                anchors.right: parent.right; anchors.rightMargin: 26 * st.s; y: 10 * st.s
+                width: 170 * st.s; height: 44 * st.s; centered: true
+                title: "CLOSE"
+                onActivated: st.notesOpen = false
+            }
+            Bezel {
+                id: nb
+                x: 16 * st.s; y: 66 * st.s
+                width: parent.width - 32 * st.s; height: parent.height - y - npKeys.height - 30 * st.s
+                pad: 12 * st.s
+                // the CRT glass curves at the edges: keep the text well inside it
+                readonly property real sideM: nb.width * 0.05 + 24 * st.s
+                readonly property real topM: nb.height * 0.06 + 14 * st.s
+                Flickable {
+                    id: bigFlick
+                    x: nb.sideM; y: nb.topM
+                    width: nb.width - 2 * nb.pad - 2 * nb.sideM - 30 * st.s; height: nb.height - 2 * nb.pad - 2 * nb.topM
+                    clip: true; contentHeight: bigText.height; boundsBehavior: Flickable.StopAtBounds
+                    interactive: false
+                    Text {
+                        id: bigText
+                        width: bigFlick.width; wrapMode: Text.WordWrap; textFormat: Text.PlainText
+                        // release notes are markdown: drop heading marks and bold stars for reading
+                        text: String(bridge.updateNotes || "").replace(/^#+\s*/gm, "").replace(/\*\*/g, "").replace(/\n{3,}/g, "\n\n")
+                        color: Theme.phosphor; lineHeight: 1.15
+                        font.family: Theme.crtFont; font.pixelSize: Math.max(16, 32 * st.s)
+                    }
+                    WheelArea3 { target: bigFlick; lineH: bigText.font.pixelSize * 1.15 }
+                }
+                // scroll bar: drag the thumb or click the track
+                Rectangle {
+                    id: track
+                    visible: bigFlick.contentHeight > bigFlick.height
+                    x: bigFlick.x + bigFlick.width + 18 * st.s; y: bigFlick.y
+                    width: 12 * st.s; height: bigFlick.height; radius: width / 2
+                    color: Theme.t("#1f7dff9c")
+                    readonly property real span: Math.max(1, bigFlick.contentHeight - bigFlick.height)
+                    Rectangle {
+                        id: thumb
+                        width: parent.width; radius: width / 2
+                        height: Math.max(30 * st.s, track.height * bigFlick.height / Math.max(1, bigFlick.contentHeight))
+                        y: (track.height - height) * bigFlick.contentY / track.span
+                        color: Theme.phosphor; opacity: 0.7
+                    }
+                    MouseArea {
+                        anchors.fill: parent; anchors.margins: -8 * st.s
+                        function go(my) { bigFlick.contentY = Math.max(0, Math.min(track.span, (my - thumb.height / 2) / Math.max(1, track.height - thumb.height) * track.span)) }
+                        onPressed: (m) => go(m.y)
+                        onPositionChanged: (m) => { if (pressed) go(m.y) }
+                    }
+                }
+            }
+            Row {
+                id: npKeys
+                x: 26 * st.s; y: parent.height - height - 16 * st.s
+                spacing: 14 * st.s
+                height: 44 * st.s
+                LitButton {
+                    width: 230 * st.s; height: parent.height; centered: true
+                    title: "DOWNLOAD " + bridge.updateLatestVersion
+                    onActivated: { bridge.openUpdatePage(); st.notice("OPENING THE RELEASE PAGE", "DOWNLOAD THE INSTALLER AND RUN IT // YOUR SETTINGS ARE KEPT", "info") }
+                }
+            }
+        }
+    }
+
+    // ================================================================= SUPPORTER CODE (2.0.8)
+    SupporterCodePanel {
+        anchors.fill: parent
+        z: 51
+        open: st.supOpen
+        onCloseRequested: st.supOpen = false
+        onNotice: (t, d, l) => st.notice(t, d, l)
     }
 }

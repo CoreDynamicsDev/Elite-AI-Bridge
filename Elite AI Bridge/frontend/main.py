@@ -118,7 +118,7 @@ LIVE_COMMANDS = {
     "trade_route_search", "trade_route_use_index", "trade_best_search", "trade_best_use_index", "trade_learn_recent",
     "station_refuel", "station_repair", "station_rearm",
 }
-APP_VERSION = "2.0.7"
+APP_VERSION = "2.0.8"
 # 2.0.1 update notice: the Bridge only asks GitHub which release is newest and shows it.
 # It never downloads or runs anything; DOWNLOAD opens the release page in the browser.
 UPDATE_API_URL = "https://api.github.com/repos/CoreDynamicsDev/Elite-AI-Bridge-Download/releases/latest"
@@ -1307,17 +1307,20 @@ class BridgeViewModel(QObject):
         # Release notes are shown as plain text only: no links are opened from them.
         lines = []
         for raw in str(body or "").replace("\r", "").split("\n"):
-            line = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", raw)       # [text](link) -> text
+            line = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", raw)                # pictures (and their captions) dropped
+            line = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", line)           # [text](link) -> text
             bullet = bool(re.match(r"^\s*[-*+]\s+", line))
             line = re.sub(r"^\s*[-*+]\s+", "", line)
-            line = re.sub(r"[`*_>#]+", "", line).strip()
+            line = re.sub(r"^\s*(#+|>+)\s*", "", line)                     # heading / quote marks at the start only
+            line = re.sub(r"(\*\*|__|`)", "", line)                         # bold and code marks; "Setup > Status" keeps its >
+            line = re.sub(r"(?<![\w*])\*(?!\s)([^*]+?)\*(?!\w)", r"\1", line).strip()   # *italic*
             if bullet and line:
                 line = "- " + line
             if line or (lines and lines[-1]):
                 lines.append(line)
-            if len(lines) >= 40:
+            if len(lines) >= 80:
                 break
-        return "\n".join(lines).strip()[:3000]
+        return "\n".join(lines).strip()[:6000]
 
     def _maybe_check_updates(self, force: bool) -> None:
         if self._shutting_down or self._update_checking:
@@ -1572,12 +1575,14 @@ class BridgeViewModel(QObject):
     @Property(str, notify=holidayChanged)
     def holidayMode(self) -> str:
         try:
-            v = str(self._settings.value("display/holiday_mode", "AUTO") or "AUTO").upper()
+            # 2.0.8: holidays are OFF until the player turns them ON (Michael 2026-11-23).
+            # Anyone who never touched the setting has nothing saved, so they get OFF too.
+            v = str(self._settings.value("display/holiday_mode", "OFF") or "OFF").upper()
         except Exception:
-            v = "AUTO"
+            v = "OFF"
         if v == "THANKSGIVING":
             v = "AUTUMN"          # renamed 2026-11-06
-        return v if v in self.HOLIDAY_MODES else "AUTO"
+        return v if v in self.HOLIDAY_MODES else "OFF"
 
     @Slot(str)
     def setHolidayMode(self, mode: str) -> None:
@@ -1589,6 +1594,27 @@ class BridgeViewModel(QObject):
         self._settings.setValue("display/holiday_mode", mode)
         self._settings.sync()
         self.holidayChanged.emit()
+
+    # ---- 2.0.8: which patch the header shows (Commander > PATCHES). Saved in QSettings
+    # patches/active: "AUTO" (test pilot, else the highest tier earned), "NONE", or a patch key.
+    activePatchChanged = Signal()
+
+    @Property(str, notify=activePatchChanged)
+    def activePatch(self) -> str:
+        try:
+            v = str(self._settings.value("patches/active", "AUTO") or "AUTO")
+        except Exception:
+            v = "AUTO"
+        return v[:40] or "AUTO"
+
+    @Slot(str)
+    def setActivePatch(self, key: str) -> None:
+        key = "".join(ch for ch in str(key or "AUTO") if ch.isalnum() or ch in "_-")[:40] or "AUTO"
+        if key == self.activePatch:
+            return
+        self._settings.setValue("patches/active", key)
+        self._settings.sync()
+        self.activePatchChanged.emit()
 
     # Easter egg sounds (turkey gobble, present pop, secret found). Played the same way as
     # the startup sound (boot_splash._Sound: winsound, scaled to the sound-effects level).
@@ -1712,7 +1738,7 @@ class BridgeViewModel(QObject):
     @Slot(int)
     def startPageHelp(self, page: int) -> None:
         try:
-            page = max(0, min(14, int(page)))
+            page = max(0, min(16, int(page)))
         except Exception:
             page = 0
         self._executor.submit(self._send_command_worker, "page_help_start", {"page": page})
@@ -1720,7 +1746,7 @@ class BridgeViewModel(QObject):
     @Slot(int, int)
     def startPageHelpFromStep(self, page: int, start_step: int) -> None:
         try:
-            page = max(0, min(14, int(page)))
+            page = max(0, min(16, int(page)))
             start_step = max(0, int(start_step))
         except Exception:
             page, start_step = 0, 0
@@ -1729,7 +1755,7 @@ class BridgeViewModel(QObject):
     @Slot(int, int, int)
     def startPageHelpSegment(self, page: int, start_step: int, end_step: int) -> None:
         try:
-            page = max(0, min(14, int(page)))
+            page = max(0, min(16, int(page)))
             start_step = max(0, int(start_step))
             end_step = max(start_step, int(end_step))
         except Exception:
@@ -1769,7 +1795,7 @@ class BridgeViewModel(QObject):
     @Slot(int, str)
     def setUiContext(self, page: int, workspace: str) -> None:
         try:
-            page = max(0, min(14, int(page)))
+            page = max(0, min(16, int(page)))
         except Exception:
             page = 0
         workspace = str(workspace or "main").strip().lower()[:80]
@@ -3298,6 +3324,41 @@ class BridgeViewModel(QObject):
     def setupDebriefOnStart(self): return bool(self._get("setupDebriefOnStart", True))
     @Property(bool, notify=stateChanged)
     def setupPowerplayCallouts(self): return bool(self._get("setupPowerplayCallouts", False))
+    @Property(bool, notify=stateChanged)
+    def setupMissionVoice(self): return bool(self._get("setupMissionVoice", True))
+    @Property(str, notify=stateChanged)
+    def journalDir(self): return str(self._get("journalDir", "") or "")
+    @Property(bool, notify=stateChanged)
+    def journalFound(self): return bool(self._get("journalFound", True))
+    @Property(bool, notify=stateChanged)
+    def journalPicked(self): return bool(self._get("journalPicked", False))
+    @Property(str, notify=stateChanged)
+    def journalPickError(self): return str(self._get("journalPickError", "") or "")
+    # ---- 2.0.8: supporter code (checked by the backend, supporter_codes.py)
+    @Property(bool, notify=stateChanged)
+    def supporterOk(self): return bool(self._get("supporterOk", False))
+    @Property(str, notify=stateChanged)
+    def supporterName(self): return str(self._get("supporterName", "") or "")
+    @Property(int, notify=stateChanged)
+    def supporterTier(self): return int(self._get("supporterTier", 0) or 0)
+    @Property(str, notify=stateChanged)
+    def supporterTierName(self): return str(self._get("supporterTierName", "") or "")
+    @Property(int, notify=stateChanged)
+    def supporterYear(self): return int(self._get("supporterYear", 0) or 0)
+    @Property(bool, notify=stateChanged)
+    def supporterTestPilot(self): return bool(self._get("supporterTestPilot", False))
+    @Property(bool, notify=stateChanged)
+    def supporterFounding(self): return bool(self._get("supporterFounding", False))
+    @Property(bool, notify=stateChanged)
+    def supporterPatchTest(self): return bool(self._get("supporterPatchTest", False))
+    @Property(bool, notify=stateChanged)
+    def supporterAllAccess(self): return bool(self._get("supporterAllAccess", False))
+    @Property(int, notify=stateChanged)
+    def supporterFlags(self): return int(self._get("supporterFlags", 0) or 0)
+    @Property(str, notify=stateChanged)
+    def supporterError(self): return str(self._get("supporterError", "") or "")
+    @Property(int, notify=stateChanged)
+    def supporterChecks(self): return int(self._get("supporterChecks", 0) or 0)
     @Property(str, notify=stateChanged)
     def egressPhase(self): return str(self._get("egressPhase", "IDLE") or "IDLE")
     @Property("QVariantMap", notify=stateChanged)
@@ -3332,6 +3393,27 @@ class BridgeViewModel(QObject):
 
     @Property("QVariantMap", notify=stateChanged)
     def engineering(self): return dict(self._get("engineering", {}) or {})
+
+    # ---- 2.0.8: hexagon achievement patches (backend achievements.py)
+    @Property("QVariantMap", notify=stateChanged)
+    def achievements(self):
+        value = self._get("achievements", {})
+        return dict(value) if isinstance(value, dict) else {}
+
+    @Property(bool, notify=stateChanged)
+    def setupPatchVoice(self): return bool(self._get("setupPatchVoice", True))
+
+    @Slot(str)
+    def noteAchievement(self, key: str) -> None:
+        """Things only the screen sees (a holiday decoration clicked, the secret found)."""
+        key = str(key or "").strip().lower()
+        if key in ("decorated", "lostcargo"):
+            self._executor.submit(self._send_command_worker, "achievement_note", {"key": key})
+
+    @Property("QVariantMap", notify=stateChanged)
+    def missions(self):
+        value = self._get("missions", {})
+        return dict(value) if isinstance(value, dict) else {}
 
     @Property(bool, notify=stateChanged)
     def pageHelpActive(self): return bool(self._get("pageHelpActive", False))

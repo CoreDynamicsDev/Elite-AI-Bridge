@@ -234,6 +234,25 @@ Item {
             width: parent.width; height: rightCol.h1
             screwSize: 13 * va.s
             Dymo { x: 26 * va.s; y: 14 * va.s; text: "AI CO-PILOT" }
+            // 2.0.8: back to Core Bridge without the wizard. Press twice; the key stays saved,
+            // so UPGRADE TO AI CO-PILOT turns it straight back on.
+            LitButton {
+                id: aiOffKey
+                visible: !va.core
+                property bool armed: false
+                anchors.right: parent.right; anchors.rightMargin: 22 * va.s
+                y: 12 * va.s; width: 250 * va.s; height: 40 * va.s; centered: true
+                title: armed ? "PRESS AGAIN TO TURN OFF" : "TURN AI OFF"; fitTitle: true; on: armed
+                tooltip: "Back to Core Bridge. Your key stays saved, so UPGRADE TO AI CO-PILOT turns it straight back on."
+                onActivated: {
+                    if (!armed) { armed = true; aiOffTimer.restart(); return }
+                    armed = false; aiOffTimer.stop()
+                    if (va.app && va.app.wizardPath !== undefined) va.app.wizardPath = "CORE"
+                    bridge.setSetupValue("bridge_mode", "CORE")
+                    va.notice("AI CO-PILOT OFF", "CORE BRIDGE // YOUR KEY IS STILL SAVED. UPGRADE TO AI CO-PILOT TURNS IT BACK ON.", "info")
+                }
+                Timer { id: aiOffTimer; interval: 4000; onTriggered: aiOffKey.armed = false }
+            }
             Blurb { id: cpb; x: 26 * va.s; y: 56 * va.s; width: parent.width - 52 * va.s
                     visible: va.core || rightCol.h1 > 150
                     text: va.core ? "AI Co-Pilot is an optional upgrade. It adds talking to the ship, questions and answers, and help that knows what you're doing. Your buttons and automation stay as they are. It needs your own OpenAI API key, which OpenAI bills you for."

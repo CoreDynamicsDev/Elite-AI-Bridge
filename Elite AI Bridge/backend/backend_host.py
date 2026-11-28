@@ -52,6 +52,163 @@ except Exception:
     pass
 
 import EliteAIBridge_v0_12_95 as legacy
+import supporter_codes as _supporter_codes   # 2.0.8: signed supporter codes, checked offline
+import achievements as _achievements         # 2.0.8: hexagon achievement patches, counted on this PC
+_ACH = None                                  # the Achievements tracker; BridgeHost makes it
+
+# ---- Elite journal folder (2.0.8, GitHub issue #8) ---------------------------------------
+# The engine assumed %USERPROFILE%\Saved Games. Windows lets players move Saved Games (another
+# drive, OneDrive), and Elite writes to the real location, so the Bridge never saw the game.
+# Order: the folder the player picked > Windows' own Saved Games location (what Elite uses) >
+# likely spots (registry, OneDrive, other drives); among folders holding journals, the newest
+# journal wins.
+_ED_SUBPATH = Path("Frontier Developments") / "Elite Dangerous"
+
+
+def _windows_saved_games():
+    """FOLDERID_SavedGames from Windows (follows a moved folder), or None."""
+    if os.name != "nt":
+        return None
+    try:
+        import uuid
+        g = uuid.UUID("{4C5C32FF-BB9D-43B0-B5B4-2D72E54EAAA4}")
+
+        class _GUID(ctypes.Structure):
+            _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD), ("Data3", wintypes.WORD),
+                        ("Data4", ctypes.c_ubyte * 8)]
+        guid = _GUID(g.fields[0], g.fields[1], g.fields[2], (ctypes.c_ubyte * 8).from_buffer_copy(g.bytes[8:]))
+        out = ctypes.c_wchar_p()
+        if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(guid), 0, None, ctypes.byref(out)) != 0:
+            return None
+        path = out.value
+        ctypes.windll.ole32.CoTaskMemFree(out)
+        return Path(path) if path else None
+    except Exception:
+        return None
+
+
+def _registry_saved_games():
+    if os.name != "nt":
+        return None
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as k:
+            v, _t = winreg.QueryValueEx(k, "{4C5C32FF-BB9D-43B0-B5B4-2D72E54EAAA4}")
+        return Path(os.path.expandvars(str(v))) if v else None
+    except Exception:
+        return None
+
+
+def _journal_newest(folder):
+    try:
+        files = list(Path(folder).glob("Journal.*.log"))
+        return max(f.stat().st_mtime for f in files) if files else 0.0
+    except Exception:
+        return 0.0
+
+
+def _journal_folder_ok(folder):
+    try:
+        f = Path(folder)
+        return f.is_dir() and (bool(_journal_newest(f)) or (f / "Status.json").exists())
+    except Exception:
+        return False
+
+
+def _journal_dir_candidates():
+    seen, out = set(), []
+
+    def add(base, sub=True):
+        if not base:
+            return
+        p = Path(base) / _ED_SUBPATH if sub else Path(base)
+        k = str(p).casefold()
+        if k not in seen:
+            seen.add(k)
+            out.append(p)
+    add(_windows_saved_games())
+    add(_registry_saved_games())
+    add(Path.home() / "Saved Games")
+    for env in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
+        if os.environ.get(env):
+            add(Path(os.environ[env]) / "Saved Games")
+    return out
+
+
+def _journal_dir_drive_candidates():
+    """Saved Games on other local fixed drives (never network, removable or optical drives,
+    which can be slow or prompt). Only searched when the usual places hold no journals."""
+    out = []
+    if os.name != "nt":
+        return out
+    try:
+        mask = ctypes.windll.kernel32.GetLogicalDrives()
+    except Exception:
+        return out
+    for i, letter in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZ"):
+        if not (mask >> i) & 1 or letter in "AB":
+            continue
+        root = f"{letter}:\\"
+        try:
+            if ctypes.windll.kernel32.GetDriveTypeW(root) != 3:      # DRIVE_FIXED
+                continue
+        except Exception:
+            continue
+        out.append(Path(root) / "Saved Games" / _ED_SUBPATH)
+        out.append(Path(root) / "Users" / Path.home().name / "Saved Games" / _ED_SUBPATH)
+    return out
+
+
+def _resolve_journal_dir(picked=""):
+    """(folder, how): how is 'picked', 'found' or 'default' (nothing with journals anywhere)."""
+    if picked and _journal_folder_ok(picked):
+        return Path(picked), "picked"
+    cands = _journal_dir_candidates()
+    for group in (cands, _journal_dir_drive_candidates()):
+        best, best_t = None, 0.0
+        for c in group:
+            t = _journal_newest(c)
+            if t > best_t:
+                best, best_t = c, t
+        if best is not None:
+            return best, "found"
+    for c in cands:                          # no journals yet (fresh install): the real Saved Games
+        if c.is_dir():
+            return c, "default"
+    return (cands[0] if cands else Path.home() / "Saved Games" / _ED_SUBPATH), "default"
+
+
+def _qml_journals_found(app):
+    """Does the journal folder in use hold any Elite journal? Cached 10 s."""
+    now = time.time()
+    c = getattr(app, "_qml_journal_found_cache", None)
+    if c and now - c[0] < 10 and c[2] == str(legacy.JOURNAL_DIR):
+        return c[1]
+    found = bool(_journal_newest(legacy.JOURNAL_DIR))
+    try:
+        app._qml_journal_found_cache = (now, found, str(legacy.JOURNAL_DIR))
+    except Exception:
+        pass
+    return found
+
+
+def _apply_journal_dir(folder):
+    folder = Path(folder)
+    legacy.JOURNAL_DIR = folder
+    legacy.STATUS_FILE = folder / "Status.json"
+    legacy.MARKET_FILE = folder / "Market.json"
+    legacy.CARGO_FILE = folder / "Cargo.json"
+    legacy.NAVROUTE_FILE = folder / "NavRoute.json"
+    legacy.MODULESINFO_FILE = folder / "ModulesInfo.json"
+
+
+_JOURNAL_DIR_HOW = "default"
+try:
+    _jd, _JOURNAL_DIR_HOW = _resolve_journal_dir()
+    _apply_journal_dir(_jd)
+except Exception:
+    pass
 
 # 2026-10-25 Fire group select. Elite only has Next / Previous fire group keys, so
 # these Bridge hotkeys read the current group from Status.json and step to the one
@@ -249,6 +406,173 @@ def _ring_hotspots(e):
     return hot
 
 
+# ---- MISSIONS page (v80, 2026-11-17): journal facts only ----------------------------
+# Mission type from the game's own mission name (Mission_Delivery_..., Mission_Massacre_...).
+_MISSION_TYPES = (
+    ("massacre", "MASSACRE"), ("assassinate", "ASSASSINATE"), ("disable", "DISABLE"),
+    ("delivery", "DELIVERY"), ("collect", "SOURCE"), ("mining", "MINING"), ("salvage", "SALVAGE"),
+    ("rescue", "RESCUE"), ("courier", "COURIER"), ("passenger", "PASSENGERS"), ("sightseeing", "PASSENGERS"),
+    ("longdistanceexpedition", "PASSENGERS"), ("altruism", "DONATION"), ("donation", "DONATION"),
+    ("scan", "SCAN"), ("onfoot", "ON FOOT"), ("piracy", "PIRACY"), ("smuggle", "SMUGGLE"),
+    ("hack", "HACK"), ("genericpermit", "PERMIT"),
+)
+
+
+def _qml_mission_type(name):
+    raw = str(name or "").lower().replace("_", "")
+    for key, label in _MISSION_TYPES:
+        if key in raw:
+            return label
+    return "MISSION"
+
+
+def _qml_journal_ts(ts):
+    """Journal timestamp (UTC, '2026-11-17T20:00:00Z') -> unix seconds, or 0."""
+    try:
+        import datetime as _dt
+        return _dt.datetime.strptime(str(ts)[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=_dt.timezone.utc).timestamp()
+    except Exception:
+        return 0.0
+
+
+def _qml_commodity_key(raw):
+    """'$Gold_Name;' / 'Gold' / 'gold' -> 'gold' (the Cargo inventory's Name)."""
+    t = str(raw or "").strip()
+    if t.startswith("$"):
+        t = t[1:]
+    if t.lower().endswith("_name;"):
+        t = t[:-6]
+    return t.replace(" ", "").casefold()
+
+
+def _qml_mission_info_from(e, info=None, where=None):
+    """Merge a MissionAccepted event into one mission's info dict."""
+    m = dict(info or {})
+    m["name"] = str(e.get("LocalisedName") or m.get("name") or "").strip()
+    m["raw"] = str(e.get("Name") or m.get("raw") or "")
+    m["type"] = _qml_mission_type(m["raw"])
+    m["faction"] = str(e.get("Faction") or m.get("faction") or "")
+    exp = _qml_journal_ts(e.get("Expiry"))
+    if exp:
+        m["expiry"] = exp
+    m["accepted"] = _qml_journal_ts(e.get("timestamp")) or m.get("accepted", 0)
+    for src, dst in (("DestinationSystem", "destSystem"), ("DestinationStation", "destStation"),
+                     ("DestinationSettlement", "destSettlement")):
+        if e.get(src):
+            m[dst] = str(e.get(src))
+    for src, dst in (("Reward", "reward"), ("Count", "count"), ("KillCount", "kills"), ("PassengerCount", "passengers")):
+        try:
+            if e.get(src) is not None:
+                m[dst] = int(e.get(src) or 0)
+        except Exception:
+            pass
+    if e.get("Commodity"):
+        m["commodity"] = str(e.get("Commodity_Localised") or e.get("Commodity"))
+        m["commodityKey"] = _qml_commodity_key(e.get("Commodity"))
+    if e.get("Target"):
+        m["target"] = str(e.get("Target_Localised") or e.get("Target"))
+    if e.get("TargetType"):
+        m["targetType"] = str(e.get("TargetType_Localised") or e.get("TargetType"))
+    if e.get("TargetFaction"):
+        m["targetFaction"] = str(e.get("TargetFaction"))
+    m["wing"] = bool(e.get("Wing", m.get("wing", False)))
+    if where:
+        m["fromSystem"], m["fromStation"] = where
+    return m
+
+
+def _qml_mission_apply(store, e, ev, where=None):
+    """Apply one mission journal event to {MissionID: info}. Returns the MissionID touched."""
+    mid = str(e.get("MissionID") or e.get("MissionId") or "")
+    if ev == "MissionAccepted" and mid:
+        store[mid] = _qml_mission_info_from(e, store.get(mid), where)
+    elif ev == "MissionRedirected" and mid:
+        m = store.setdefault(mid, {})
+        m["destSystem"] = str(e.get("NewDestinationSystem") or m.get("destSystem") or "")
+        m["destStation"] = str(e.get("NewDestinationStation") or m.get("destStation") or "")
+        m["redirected"] = True
+        if e.get("LocalisedName") and not m.get("name"):
+            m["name"] = str(e.get("LocalisedName"))
+    elif ev == "CargoDepot" and mid:
+        m = store.setdefault(mid, {})
+        for src, dst in (("ItemsCollected", "collected"), ("ItemsDelivered", "delivered"), ("TotalItemsToDeliver", "total")):
+            try:
+                if e.get(src) is not None:
+                    m[dst] = int(e.get(src) or 0)
+            except Exception:
+                pass
+    elif ev == "Missions":
+        t0 = _qml_journal_ts(e.get("timestamp"))
+        for a in e.get("Active") or []:
+            amid = str((a or {}).get("MissionID") or "")
+            if not amid:
+                continue
+            m = store.setdefault(amid, {})
+            if not m.get("raw"):
+                m["raw"] = str(a.get("Name") or "")
+                m["type"] = _qml_mission_type(m["raw"])
+            try:
+                if not m.get("expiry") and t0 and a.get("Expires") is not None:
+                    m["expiry"] = t0 + float(a.get("Expires") or 0)
+            except Exception:
+                pass
+    return mid
+
+
+def _qml_mission_history(journal_dir, days=45, max_files=400):
+    """Details for missions accepted in older journals (the latest journal is seeded by the
+    engine; its Missions list at login only carries names and time left). Returns
+    ({MissionID: info}, {system key: (x, y, z)}, set of MissionIDs that ended)."""
+    store, coords, ended = {}, {}, set()
+    try:
+        cutoff = time.time() - days * 86400
+        files = [f for f in Path(journal_dir).glob("Journal.*.log") if f.stat().st_mtime >= cutoff]
+        files = sorted(files, key=lambda q: q.stat().st_mtime)[-max_files:]
+    except Exception:
+        return store, coords, ended
+    system, station = "", ""
+    for jf in files:
+        try:
+            text = jf.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        for line in text.splitlines():
+            if '"Mission' not in line and '"CargoDepot"' not in line and '"StarPos"' not in line \
+                    and '"Docked"' not in line and '"Undocked"' not in line:
+                continue
+            try:
+                e = json.loads(line)
+            except Exception:
+                continue
+            ev = str(e.get("event") or "")
+            if e.get("StarSystem"):
+                system = str(e.get("StarSystem"))
+            pos = e.get("StarPos")
+            if system and isinstance(pos, list) and len(pos) >= 3:
+                try:
+                    coords[system.casefold()] = (float(pos[0]), float(pos[1]), float(pos[2]))
+                except Exception:
+                    pass
+            if ev == "Docked":
+                station = str(e.get("StationName") or "")
+            elif ev in ("Undocked", "FSDJump", "CarrierJump"):
+                station = ""
+            elif ev == "Location":
+                station = str(e.get("StationName") or "") if e.get("Docked") else ""
+            if ev in ("MissionAccepted", "MissionRedirected", "CargoDepot"):
+                _qml_mission_apply(store, e, ev, (system, station) if ev == "MissionAccepted" else None)
+            elif ev in ("MissionCompleted", "MissionFailed", "MissionAbandoned"):
+                mid = str(e.get("MissionID") or "")
+                if mid:
+                    ended.add(mid)
+                    store.pop(mid, None)
+    return store, coords, ended
+
+
+_MISSION_EVENTS = {"LoadGame", "Docked", "Location", "FSDJump", "CarrierJump", "MissionAccepted", "MissionRedirected",
+                   "CargoDepot", "Missions", "MissionCompleted", "MissionFailed", "MissionAbandoned"}
+
+
 class _QmlEliteState(legacy.EliteState):
     """Commander page extras the engine reads past: Statistics (Elite's own career
     totals, written at login), Reputation (superpower standing) and Promotion
@@ -264,6 +588,10 @@ class _QmlEliteState(legacy.EliteState):
                 self._qml_odd_count(e, ev)
             if ev in _MINING_EVENTS:
                 self._qml_mining_event(e, ev, seed)
+            if ev in _MISSION_EVENTS:
+                self._qml_mission_event(e, ev, seed)
+            if not seed and _ACH is not None:
+                _ACH.on_event(e)              # 2.0.8: live events only, never the startup replay
             if ev in ("EngineerCraft", "Synthesis", "TechnologyBroker", "MaterialTrade", "MissionCompleted"):
                 self._qml_material_spend(e, ev)
             if ev == "Statistics":
@@ -291,6 +619,42 @@ class _QmlEliteState(legacy.EliteState):
         except Exception:
             pass
         return result
+
+    def _qml_mission_event(self, e, ev, seed):
+        """MISSIONS page (v80): details, redirects and cargo depot progress per mission, the
+        missions finished this game session, and star positions for distances."""
+        store = self.__dict__.setdefault("qml_mission_info", {})
+        if ev == "LoadGame":
+            self.qml_mission_session = []
+            return
+        if ev == "Docked" and not seed:
+            self.qml_dock_serial = int(getattr(self, "qml_dock_serial", 0) or 0) + 1
+        pos = e.get("StarPos")
+        if e.get("StarSystem") and isinstance(pos, list) and len(pos) >= 3:
+            try:
+                self.__dict__.setdefault("qml_star_coords", {})[str(e.get("StarSystem")).casefold()] = \
+                    (float(pos[0]), float(pos[1]), float(pos[2]))
+            except Exception:
+                pass
+        if ev in ("MissionAccepted", "MissionRedirected", "CargoDepot", "Missions"):
+            here = None
+            if ev == "MissionAccepted":
+                sta = str(self.station or "")
+                here = (str(self.system or ""), "" if sta == "-" else sta)
+            _qml_mission_apply(store, e, ev, here)
+        elif ev in ("MissionCompleted", "MissionFailed", "MissionAbandoned"):
+            mid = str(e.get("MissionID") or "")
+            info = store.pop(mid, None) or {}
+            name = str(e.get("LocalisedName") or info.get("name") or legacy.pretty_name(e.get("Name") or "Mission"))
+            row = {"kind": {"MissionCompleted": "DONE", "MissionFailed": "FAILED", "MissionAbandoned": "ABANDONED"}[ev],
+                   "name": name.upper(), "reward": 0, "fine": 0}
+            try:
+                row["reward"] = int(e.get("Reward") or 0) if ev == "MissionCompleted" else 0
+                row["fine"] = int(e.get("Fine") or 0)
+            except Exception:
+                pass
+            self.__dict__.setdefault("qml_mission_session", []).append(row)
+            self.__dict__.setdefault("qml_mission_ended", set()).add(mid)
 
     def _qml_engineering_event(self, e, ev):
         """ENGINEERING page (2026-10-28): engineers, material categories, stored engineered modules."""
@@ -4251,6 +4615,8 @@ def build_live_snapshot(app: legacy.BridgeApp) -> dict[str, Any]:
         live_elite_bindings = False
     if not live_elite_bindings:
         missing_bindings = [str(row[0]) for row in elite_binding_rows_raw] or ["Elite bindings profile"]
+    profile_dev = _qml_profile_devices(app) if live_elite_bindings else {"preset": "", "missing": [], "source": ""}
+    _qml_profile_voice(app, profile_dev, elite_telemetry_state == "CONNECTED")
     dynamic_pips = bool(app.dynamic_pips_var.get())
     services_on = any((bool(app.auto_refuel_var.get()), bool(app.auto_repair_var.get()), bool(app.auto_rearm_var.get())))
     copilot_mode = bridge_mode == "COPILOT"
@@ -4276,6 +4642,8 @@ def build_live_snapshot(app: legacy.BridgeApp) -> dict[str, Any]:
             "value": "OK" if live_elite_bindings and not missing_bindings else (f"{len(missing_bindings)} MISSING" if live_elite_bindings else "NOT DETECTED"),
             "level": "ok" if live_elite_bindings and not missing_bindings else "warn",
         },
+        {"label": "KEY PROFILE", "value": (f"{profile_dev['missing'][0]['maker']} DEVICE OFF" if profile_dev["missing"] else "OK"),
+         "level": "warn" if profile_dev.get("major") else ("info" if profile_dev["missing"] else "ok")},
         {"label": "DYNAMIC PIPS", "value": "ACTIVE" if dynamic_pips else "OFF", "level": "ok" if dynamic_pips else "info"},
         {"label": "STATION SERVICES", "value": "READY" if services_on else "OFF", "level": "ok" if services_on else "info"},
     ]
@@ -6129,6 +6497,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
 
         elite_rows, elite_missing = self._setup_elite_binding_rows()
         live_elite_bindings = self._qml_live_elite_bindings()
+        prof = _qml_profile_devices(self) if live_elite_bindings else {"preset": "", "missing": [], "source": ""}
         if not live_elite_bindings:
             # Do not count the bundled reference snapshot as the commander's bindings.
             elite_missing = [str(row[0]) for row in elite_rows] or ["Elite bindings profile"]
@@ -6155,6 +6524,14 @@ class HeadlessBridgeApp(legacy.BridgeApp):
                 ptt_detail if copilot_mode else "Core Bridge mode does not use AI Push-to-Talk.",
             ),
             ("Elite keyboard controls", "READY" if live_elite_bindings and not elite_missing else "NEEDS ATTENTION", elite_detail),
+            *([(
+                "Elite key profile",
+                "NEEDS ATTENTION" if prof.get("major") else "WAITING",
+                f"{prof['preset'] or 'Your profile'} uses "
+                + ", ".join(f"{r['maker']} {r['id']} ({r['count']} keys)" for r in prof["missing"])
+                + (", not connected" if prof["source"] == "connected controllers" else ", which Elite couldn't find when it started")
+                + ". Elite may be using another profile, so Bridge keys can miss. Turn it on and restart Elite.",
+            )] if prof["missing"] else []),
             (
                 "Microphone",
                 "READY" if audio_ok else "NEEDS ATTENTION",
@@ -6174,7 +6551,9 @@ class HeadlessBridgeApp(legacy.BridgeApp):
                 "READY" if hotkey_ok else "NEEDS ATTENTION",
                 f"{hotkey_count}/{len(required_hotkey_ids)} shortcuts ready. Missing shortcuts disable only their related controls.",
             ),
-            ("Elite game data", "READY" if self.state_data.journal_connected and self.state_data.status_connected else "WAITING", f"Journal {'ready' if self.state_data.journal_connected else 'waiting'} • live ship status {'ready' if self.state_data.status_connected else 'waiting'}"),
+            (("Elite game data", "MISSING", f"CAN'T FIND YOUR ELITE JOURNALS // LOOKED IN {legacy.JOURNAL_DIR}")
+             if not _qml_journals_found(self) else
+             ("Elite game data", "READY" if self.state_data.journal_connected and self.state_data.status_connected else "WAITING", f"Journal {'ready' if self.state_data.journal_connected else 'waiting'} • live ship status {'ready' if self.state_data.status_connected else 'waiting'}")),
             (
                 "AI Co-Pilot / OpenAI",
                 ("NEEDS ATTENTION" if getattr(self, "_qml_ai_credits_out", False) else ("READY" if api_verified else "MISSING")) if copilot_mode else "OFF",
@@ -6191,7 +6570,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
     _UI_PAGE_NAMES = {
         0: "FLIGHT DECK", 1: "NAVIGATION", 2: "COMBAT", 3: "TRADE", 4: "COLONIZATION",
         5: "COMMANDER", 6: "AI & VOICE", 7: "AUDIO", 8: "SETUP", 9: "DISPLAY", 10: "CONTROLS", 11: "AUTOMATION",
-        13: "MINING",
+        13: "MINING", 14: "ENGINEERING", 15: "MISSIONS", 16: "PATCHES",
     }
 
     def request_copilot_command(self):
@@ -6209,7 +6588,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
             page_index = int(getattr(self, "_qml_ui_context_page", 0) or 0)
         except Exception:
             page_index = 0
-        page_index = max(0, min(11, page_index))
+        page_index = max(0, min(16, page_index))
         workspace = str(getattr(self, "_qml_ui_context_workspace", "") or "").strip()
         snapshot["bridge_ui"] = {
             "page_index": page_index,
@@ -6418,6 +6797,20 @@ class HeadlessBridgeApp(legacy.BridgeApp):
     # this adapter owns narration sequencing and one-shot navigation hints.
     _PAGE_HELP = {
         # 13: MINING (2026-10-27). The 30-second version for someone who has never mined.
+        # 16: PATCHES (2.0.8)
+        16: [
+            ("YOUR PATCHES", "Patches you've earned are in colour. Grey ones are still locked, and picking one tells you how to get it. Supporter patches come with a supporter code. Achievement patches you earn by flying with the Bridge."),
+            ("SELECTED PATCH", "The patch you picked, bigger, with what it's for. Set Active puts it on the header beside the title. No Patch takes it off."),
+            ("PATCH KEYS", "Set Active shows the picked patch on the header. No Patch shows none. Supporter Code opens the box on Setup, Status, where you paste a code from your email."),
+        ],
+        # 15: MISSIONS (v80, 2026-11-17)
+        15: [
+            ("MISSION LIGHTS", "The lights across the top. Amber means a mission runs out within the hour, red within fifteen minutes. Hand In Here lights when you're docked where a mission can be handed in. Mission Limit lights at twenty, the most the game lets you take."),
+            ("ACTIVE MISSIONS", "Every mission you have, the one running out soonest at the top. Each line shows the time left, what it needs, where to go and how far, and the reward. Tap a mission to pick it."),
+            ("SELECTED MISSION", "The mission you picked, in full: who gave it, when it runs out, the system and station, what it needs and the reward."),
+            ("THIS SESSION", "Missions you finished, failed or abandoned this game session, and the credits they paid."),
+            ("MISSION KEYS", "Plot Mission plots a route to the picked mission's system. Soonest picks the mission that runs out next. The ship voice warns you thirty minutes before a mission runs out, and tells you when you dock where one can be handed in. You can turn that off in Setup, Automation."),
+        ],
         # 14: ENGINEERING (2026-10-28; the CAMERA page 15 was removed the same day)
         14: [
             ("YOUR ENGINEERED MODULES", "Every engineered module on the ship you're flying: the blueprint, its grade, how far through the grade it is, and any experimental effect. Stored shows the engineered modules you keep in storage, as of your last visit to outfitting."),
@@ -6438,7 +6831,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
         # The ? button is intentionally beginner-friendly; PTT can answer deeper
         # questions when optional AI is configured.
         0: [
-            ("BRIDGE MODULES", "These are the main working areas of the Bridge. The flashing yellow highlight shows what is being explained. Flight Deck is your home screen, and the other buttons take you to combat, trade, travel, colonization, your commander record, and setup."),
+            ("BRIDGE MODULES", "These are the main working areas of the Bridge. The flashing yellow highlight shows what is being explained. Flight Deck is your home screen. Activities opens Combat, Trade, Missions, Mining and Colonization, two to a row. Commander opens your records and Engineering. Navigation and Setup are on their own."),
             ("FLIGHT DECK", "Flight Deck is your home screen. It shows your ship and shields, the event log, the next jumps on your route, and the most used flight actions. The yellow Master Caution light at the top lights up when something needs your attention."),
             ("COMBAT", "Use Combat when you are fighting or looking for a place to fight. It has targeting tools, fighter controls, warnings, and Bounty Hunting, which finds places to hunt pirates."),
             ("TRADE", "Use Trade when you want to make money moving cargo. The Bridge can show strong trades, routes for one commodity, or help manage a trade loop."),
@@ -6556,7 +6949,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
 
     def _page_help_start(self, page, start_step=0, end_step=None):
         try:
-            page = max(0, min(14, int(page)))
+            page = max(0, min(16, int(page)))
         except Exception:
             page = 0
         rows = self._PAGE_HELP.get(page) or []
@@ -6731,7 +7124,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
     def _qml_set_ui_hint(self, page, workspace=""):
         """Publish one navigation hint. QML consumes each serial only once."""
         try:
-            page = max(0, min(11, int(page)))
+            page = max(0, min(16, int(page)))
         except Exception:
             return
         self._qml_ui_hint_serial = int(getattr(self, "_qml_ui_hint_serial", 0) or 0) + 1
@@ -7893,6 +8286,8 @@ class HeadlessBridgeApp(legacy.BridgeApp):
                 self._qml_ai_credit_said = now
                 self._qml_say_command("AI credits are still used up.", "ai-credits")
         if text_value:
+            if _ACH is not None and self._qml_copilot_enabled():
+                _ACH.add("questions")             # 2.0.8 CHATTERBOX: a push to talk question for the AI
             self._qml_abandon_copilot("new PTT command")
             self._qml_ptt_timing = {"logged": False, "ai_calls": 0}
             self._qml_stream_spoken = ""
@@ -9919,6 +10314,10 @@ class HeadlessBridgeApp(legacy.BridgeApp):
     # last look before giving up (a late reply counts).
     _QML_DOCK_REPLY_WAIT_S = 2.5
     _QML_DOCK_LATE_WAIT_S = 2.0
+    # 2.0.8 (Cearlan's support file): 22 of 35 docking runs stopped with "External panel did
+    # not become active" although the panel was open. On his PC the Bridge read Status.json
+    # 1.7 to 2.9 s late and this step waited 1.2 s. Wait up to 3.5 s, then look once more.
+    _QML_DOCK_PANEL_WAIT_S = 3.5
 
     def _request_docking_tab_sweep(self, binds, start_revision, max_tabs=5):
         s = self.state_data
@@ -9942,15 +10341,21 @@ class HeadlessBridgeApp(legacy.BridgeApp):
             return event
 
         self._native_tap(binds["FocusLeftPanel"], 0.08)
-        if not self._wait_for(lambda: gui() == 2, 1.2, 0.04):
-            raise RuntimeError("External panel did not become active (GuiFocus 2).")
+        if not self._wait_for(lambda: gui() == 2, self._QML_DOCK_PANEL_WAIT_S, 0.04):
+            self._wait_for(lambda: False, 0.5, 0.05)      # one more look, still honours CANCEL
+            if gui() != 2:
+                raise RuntimeError("External panel did not become active (GuiFocus 2).")
+            self._native_command_log("Docking TAB SWEEP | left panel seen late (slow Status.json)")
         self._native_command_log(f"Docking TAB SWEEP | starting from pilot's current left-panel tab | max={int(max_tabs)} "
                                  f"| reply wait {self._QML_DOCK_REPLY_WAIT_S:.1f} s")
         first_revision = int(start_revision or 0)
         for attempt in range(1, int(max_tabs) + 1):
             if gui() != 2:
-                self._native_tap(binds["FocusLeftPanel"], 0.08)
-                self._wait_for(lambda: gui() == 2, 0.6, 0.04)
+                # a slow Status.json can still say "closed" while the panel is open; wait before
+                # tapping again, because a second tap on an open panel closes it
+                if not self._wait_for(lambda: gui() == 2, self._QML_DOCK_PANEL_WAIT_S, 0.04):
+                    self._native_tap(binds["FocusLeftPanel"], 0.08)
+                    self._wait_for(lambda: gui() == 2, self._QML_DOCK_PANEL_WAIT_S, 0.04)
             self.native_command_status = f"Request Docking: checking left-panel tab {attempt}/{int(max_tabs)}..."
             self._native_command_log(f"Docking TAB SWEEP | attempt {attempt}/{int(max_tabs)}")
             before = max(first_revision, int(getattr(s, "docking_revision", 0) or 0))
@@ -10918,6 +11323,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
             (3, "", ("trade", "trade screen", "trade page")),
             (1, "", ("navigation", "navigation screen", "nav screen", "nav page")),
             (4, "", ("colonization", "colonisation", "colony")),
+            (15, "", ("missions", "mission page", "missions page")),
             (5, "", ("commander", "commander records", "records")),
             (6, "", ("ai", "ai and voice", "voice settings")),
             (7, "", ("audio", "audio settings")),
@@ -11733,6 +12139,13 @@ SETUP_OVERRIDE_DEFAULTS = {
     # 2026-10-25: merit callouts and the AI's "sale earned no merits" comments. Off: most
     # commanders don't play Powerplay even when pledged.
     "powerplay_callouts": False,
+    # 2.0.8: the Elite journal folder the player picked in Setup > Status ("" = find it)
+    "journal_dir": "",
+    "supporter_code": "",
+    # 2026-11-17 Missions page: the ship voice warns 30 minutes before a mission runs out and
+    # says when you're docked where a mission can be handed in
+    "mission_voice": True,
+    "patch_voice": True,
     # 2026-10-25 Mining page LOOKING FOR: up to 3 commodities the commander wants to find
     "mining_wanted": [],
     "raw_targets": {},          # 2026-10-28: {"Iron": 150}, set by tapping a raw on Mining > RHINO + RAW
@@ -12064,6 +12477,107 @@ def _setup_elite_rows(app):
     return rendered
 
 
+
+# ---- Elite key profile vs connected devices (v85, 2026-11-17) ------------------------------
+# Elite leaves a custom profile out of its preset list (and falls back to another one) when a
+# controller the profile uses isn't connected; StartPreset.4.start keeps the old name, so the
+# Bridge would press keys Elite isn't using. Facts used: the active .binds file, the controllers
+# the Bridge sees right now, and Elite's own BindingLoadingErrors.log.
+_PROFILE_MAJOR_KEYS = 10
+_USB_VENDORS = {"231D": "VKB", "3344": "VIRPIL", "044F": "THRUSTMASTER", "046D": "LOGITECH", "06A3": "SAITEK",
+                "0738": "MAD CATZ", "045E": "MICROSOFT", "054C": "SONY", "1DD2": "LEO BODNAR", "16D0": "MCS",
+                "0483": "STM DEVICE", "03EB": "ATMEL DEVICE"}
+
+
+def _usb_id_from_sdl_guid(guid):
+    """SDL joystick GUID (32 hex) -> Elite's device id (VID+PID, 8 hex), or ''."""
+    g = str(guid or "").strip().lower()
+    if len(g) < 20 or any(c not in "0123456789abcdef" for c in g[:20]):
+        return ""
+    vid = (g[10:12] + g[8:10]).upper()
+    pid = (g[18:20] + g[16:18]).upper()
+    return "" if vid == "0000" else vid + pid
+
+
+def _qml_profile_devices(app):
+    """{"preset", "missing": [{"id", "maker", "count"}], "source"} for the active Elite profile.
+    Cached; rechecked every 10 s."""
+    now = time.time()
+    cache = getattr(app, "_qml_profile_dev_cache", None)
+    if cache and now - cache[0] < 10:
+        return cache[1]
+    out = {"preset": "", "missing": [], "source": ""}
+    try:
+        folder = Path(legacy.LOCAL_BINDINGS_DIR)
+        b = app.bindings
+        preset = b._active_preset_name(folder) or ""
+        path = b._find_in_folder(folder)
+        out["preset"] = preset
+        counts = {}
+        if path is not None:
+            import xml.etree.ElementTree as _ET
+            root = _ET.parse(path).getroot()
+            for el in root.iter():
+                dev = str(el.get("Device") or "").strip().upper()
+                if el.get("Key") and len(dev) == 8 and all(c in "0123456789ABCDEF" for c in dev):
+                    counts[dev] = counts.get(dev, 0) + 1
+        # 1) live: the controllers the Bridge sees now (only when every one gives a USB id)
+        live = None
+        try:
+            if getattr(legacy, "PYGAME_AVAILABLE", False) and getattr(app, "controller_manager", None) is not None:
+                ids = [_usb_id_from_sdl_guid(d.get("guid")) for d in app.controller_manager.devices_snapshot()]
+                if all(ids):
+                    live = set(ids)
+        except Exception:
+            live = None
+        if live is not None:
+            missing = [d for d in counts if d not in live]
+            out["source"] = "connected controllers"
+        else:
+            # 2) Elite's own log for this profile from its last start
+            missing = []
+            log = folder / "BindingLoadingErrors.log"
+            if preset and log.exists():
+                on = False
+                for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+                    if "errors when loading preset file" in line:
+                        on = line.split(":", 1)[-1].strip().startswith(preset + ".")
+                    elif on and "Failed to find GUID for device:" in line:
+                        dev = line.split(":", 1)[-1].strip().upper()
+                        if dev and dev not in missing:
+                            missing.append(dev)
+            out["source"] = "Elite's binding log"
+        out["missing"] = sorted(({"id": d, "maker": _USB_VENDORS.get(d[:4], "CONTROLLER"), "count": int(counts.get(d, 0))}
+                                 for d in missing), key=lambda r: -r["count"])
+        # a device with only a few keys (an old mouse, a spare pedal) is listed but doesn't warn
+        out["major"] = any(r["count"] >= _PROFILE_MAJOR_KEYS for r in out["missing"])
+    except Exception:
+        pass
+    app._qml_profile_dev_cache = (now, out)
+    return out
+
+
+def _qml_profile_voice(app, info, elite_running):
+    """Say it once while Elite runs; again only after it was fixed and broke again."""
+    key = ",".join(r["id"] for r in info.get("missing") or [])
+    if not key or not info.get("major"):
+        app._qml_profile_said = ""
+        return
+    if not elite_running or getattr(app, "_qml_profile_said", "") == key:
+        return
+    app._qml_profile_said = key
+    top = info["missing"][0]
+    maker = top["maker"]
+    spoken = " ".join(maker) if len(maker) <= 4 else maker.title()       # "V K B", "Virpil", "Logitech"
+    try:
+        app._voice_say("LOW", f"Heads up. Your key profile, {info.get('preset') or 'the active one'}, needs a "
+                       f"{'controller' if maker == 'CONTROLLER' else spoken + ' device'} that isn't connected. "
+                       "Elite may be using another profile, so Bridge keys can miss.",
+                       kind="SETUP", key=f"profile-device:{key}", cooldown=0)
+    except Exception:
+        pass
+
+
 def _setup_preflight_rows(app):
     try:
         rows, _elite, ready = app._setup_preflight_rows()
@@ -12102,6 +12616,17 @@ def _verify_openai_api_key(app, value: str):
         detail = " ".join(str(exc or type(exc).__name__).replace("\r", " ").replace("\n", " ").split()).strip()
         if not detail:
             detail = type(exc).__name__
+        # 2.0.8 (issues #8, #9): say what OpenAI's answer means, in plain words
+        code = getattr(exc, "code", None)
+        low = detail.lower()
+        if bool(getattr(app, "_qml_ai_credits_out", False)) or "insufficient_quota" in low or "current quota" in low:
+            return False, ("This OpenAI account has no credit. The AI co-pilot needs prepaid credit on OpenAI's site; "
+                           "everything else in the Bridge works without it.")
+        if code == 401 or "401" in low:
+            return False, "OpenAI didn't accept this key. Check it was copied in full (it starts with sk-), or make a new one."
+        if code == 429 or "429" in low or "too many requests" in low:
+            return False, ("OpenAI says too many requests. Wait a minute and press Verify once more. If it keeps saying this, "
+                           "the account may have no credit yet.")
         return False, ("Verification failed: " + detail)[:360]
 
 
@@ -12162,6 +12687,22 @@ class BridgeHost:
         self.ai_usage_last_save = 0.0
         self.setup_override_path = local_appdata / "EliteAIBridge" / "qml_setup_overrides.json"
         self.setup_overrides = self._load_setup_overrides()
+        global _ACH
+        try:
+            _ACH = _achievements.Achievements(local_appdata / "EliteAIBridge" / "achievements.json")
+        except Exception:
+            _ACH = None
+        self._ach_said = _ACH.serial if _ACH is not None else 0
+        self._journal_pick_error = ""
+        self._supporter_error = ""
+        self._supporter_cache = (None, None)      # (code text, read_code result)
+        if str(self.setup_overrides.get("journal_dir") or "").strip():
+            global _JOURNAL_DIR_HOW
+            try:
+                _jd2, _JOURNAL_DIR_HOW = _resolve_journal_dir(str(self.setup_overrides.get("journal_dir")))
+                _apply_journal_dir(_jd2)
+            except Exception:
+                pass
         # QML-side player shield transition watcher. The protected .95 engine already
         # ingests ShieldState; this adapter adds immediate cockpit voice feedback
         # without changing the locked engine. None means we have not established a
@@ -12215,6 +12756,56 @@ class BridgeHost:
             except Exception:
                 pass
         return data
+
+    def _achievements_snapshot(self) -> dict:
+        """2.0.8: hexagon patches. Counts Bridge hours while Elite runs, says a new patch."""
+        if _ACH is None:
+            return {"achievements": {"patches": [], "unlockSerial": 0, "last": {}, "earnedCount": 0}}
+        try:
+            running = _elite_process_running()
+            if running is None:
+                st = self.app.state_data
+                running = bool(st.journal_connected and st.status_connected)
+            _ACH.tick(bool(running))
+            data = _ACH.snapshot()
+            last = data.get("last") or {}
+            serial = int(data.get("unlockSerial") or 0)
+            if serial > int(getattr(self, "_ach_said", 0)):
+                self._ach_said = serial
+                if bool(self.setup_overrides.get("patch_voice", True)) and last.get("name"):
+                    words = {"I": "one", "II": "two", "III": "three"}
+                    parts = str(last["name"]).split(" ")
+                    if parts and parts[-1] in words:
+                        parts[-1] = words[parts[-1]]
+                    spoken = " ".join(parts).title().replace("+", "and")
+                    self.app._voice_say("MED", f"Patch earned. {spoken}.", kind="INFO",
+                                        key=f"patch-earned:{serial}", cooldown=0)
+            return {"achievements": data}
+        except Exception:
+            return {"achievements": {"patches": [], "unlockSerial": 0, "last": {}, "earnedCount": 0}}
+
+    def _supporter_snapshot(self) -> dict:
+        """2.0.8: what the saved supporter code says. Checked once per code, then cached."""
+        code = str(self.setup_overrides.get("supporter_code") or "")
+        cached_code, got = getattr(self, "_supporter_cache", (None, None))
+        if code != cached_code:
+            got = _supporter_codes.read_code(code) if code else {"ok": False}
+            self._supporter_cache = (code, got)
+        ok = bool(got and got.get("ok"))
+        return {
+            "supporterOk": ok,
+            "supporterName": str(got.get("name") or "") if ok else "",
+            "supporterTier": int(got.get("tier") or 0) if ok else 0,
+            "supporterTierName": str(got.get("tierName") or "") if ok else "",
+            "supporterYear": int(got.get("year") or 0) if ok else 0,
+            "supporterTestPilot": bool(got.get("testPilot")) if ok else False,
+            "supporterFounding": bool(got.get("founding")) if ok else False,
+            "supporterAllAccess": bool(got.get("allAccess")) if ok else False,
+            "supporterPatchTest": bool(got.get("patchTest")) if ok else False,
+            "supporterFlags": int(got.get("flags") or 0) if ok else 0,
+            "supporterError": str(getattr(self, "_supporter_error", "") or ""),
+            "supporterChecks": int(getattr(self, "_supporter_checks", 0)),
+        }
 
     def _save_setup_overrides(self):
         try:
@@ -13046,6 +13637,197 @@ class BridgeHost:
             "known": bool(getattr(s, "material_inventory_seeded", False)),
         }
 
+    # ---- MISSIONS page (v80, 2026-11-17): journal facts only ----------------------
+    MISSION_LIMIT = 20                     # the game's own cap on active missions
+    MISSION_WARN_S = 30 * 60               # spoken warning when a mission has this long left
+
+    def _mission_history_start(self):
+        """Read older journals once, in the background, for missions accepted before today's log."""
+        if self.__dict__.get("_mission_hist_started"):
+            return
+        self._mission_hist_started = True
+
+        def _work():
+            try:
+                store, coords, ended = _qml_mission_history(Path(getattr(legacy, "JOURNAL_DIR")))
+            except Exception:
+                store, coords, ended = {}, {}, set()
+            self._mission_hist = (store, coords, ended)
+        threading.Thread(target=_work, daemon=True, name="QML-MissionHistory").start()
+
+    def _mission_coords_lookup(self, names):
+        """Star positions for destinations never visited, from EDSM, one batch at a time."""
+        cache = self.__dict__.setdefault("_mission_edsm", {})
+        want = [n for n in names if n and n.casefold() not in cache][:10]
+        if not want or self.__dict__.get("_mission_edsm_busy") or time.time() - float(self.__dict__.get("_mission_edsm_at", 0)) < 30:
+            return
+        self._mission_edsm_busy = True
+        self._mission_edsm_at = time.time()
+
+        def _work():
+            got = {}
+            try:
+                params = _urlparse.urlencode([("systemName[]", n) for n in want] + [("showCoordinates", "1")])
+                req = _urlrequest.Request("https://www.edsm.net/api-v1/systems?" + params,
+                                          headers={"User-Agent": "Elite-AI-Bridge"}, method="GET")
+                with _urlrequest.urlopen(req, timeout=8) as resp:
+                    data = json.loads(resp.read().decode("utf-8", errors="replace"))
+                for row in data if isinstance(data, list) else []:
+                    c = (row or {}).get("coords") or {}
+                    if row.get("name") and {"x", "y", "z"} <= set(c):
+                        got[str(row["name"]).casefold()] = (float(c["x"]), float(c["y"]), float(c["z"]))
+                for n in want:                    # unknown to EDSM: don't ask again this session
+                    cache[n.casefold()] = got.get(n.casefold())
+            except Exception:
+                pass                              # network trouble: try again in 30 s
+            finally:
+                self._mission_edsm_busy = False
+        threading.Thread(target=_work, daemon=True, name="QML-MissionCoords").start()
+
+    def _missions_extras(self, snap):
+        app = self.app
+        s = app.state_data
+        self._mission_history_start()
+        hist = self.__dict__.get("_mission_hist")
+        h_store, h_coords, h_ended = hist if hist else ({}, {}, set())
+        live = dict(getattr(s, "qml_mission_info", None) or {})
+        coords = dict(h_coords)
+        coords.update(getattr(s, "qml_star_coords", None) or {})
+        for k, v in (self.__dict__.get("_mission_edsm") or {}).items():
+            if v and k not in coords:
+                coords[k] = v
+        here_pos = getattr(s, "system_pos", None)
+        here_sys = str(getattr(s, "system", "") or "")
+        station = str(getattr(s, "station", "") or "")
+        docked = bool(station and station != "-")
+        cargo = list(getattr(s, "cargo", None) or [])
+        now = time.time()
+        rows, lookups = [], []
+        for mid, base in list((getattr(s, "missions", None) or {}).items()):
+            mid = str(mid)
+            m = dict(h_store.get(mid) or {})
+            m.update({k: v for k, v in (live.get(mid) or {}).items() if v not in (None, "")})
+            if not m.get("raw"):
+                m["raw"] = str((base or {}).get("Name") or "")
+                m["type"] = _qml_mission_type(m["raw"])
+            if not m.get("name"):
+                m["name"] = str((base or {}).get("LocalisedName") or "") or (m.get("type", "MISSION").title() + " mission")
+            mtype = m.get("type") or "MISSION"
+            # where to go: the mission's destination, or back to where you took it (source, mining)
+            if m.get("destSystem"):
+                dest_sys = str(m.get("destSystem") or "")
+                dest_sta = str(m.get("destStation") or m.get("destSettlement") or "")
+            else:
+                dest_sys = str(m.get("fromSystem") or "")
+                dest_sta = str(m.get("fromStation") or "")
+            left = max(0, int(m["expiry"] - now)) if m.get("expiry") else -1
+            # cargo aboard for this mission
+            key = m.get("commodityKey") or ""
+            aboard = 0
+            if key:
+                for it in cargo:
+                    if _qml_commodity_key(it.get("Name")) != key:
+                        continue
+                    if mtype == "DELIVERY" and str(it.get("MissionID") or "") not in ("", mid):
+                        continue
+                    if mtype != "DELIVERY" and it.get("MissionID"):
+                        continue
+                    aboard += int(it.get("Count") or 0)
+            count = int(m.get("count") or 0)
+            if m.get("redirected"):
+                need = "OBJECTIVE DONE // HAND IN AT " + (dest_sta or dest_sys or "THE GIVER").upper()
+            elif m.get("total"):
+                need = f"{int(m.get('delivered') or 0):,} OF {int(m['total']):,} T DELIVERED"
+            elif key:
+                need = f"{count:,} T {str(m.get('commodity') or '').upper()} // {aboard:,} ABOARD"
+            elif m.get("kills"):
+                need = f"{int(m['kills']):,} KILLS" + (" // " + str(m.get("targetFaction")).upper() if m.get("targetFaction") else "")
+            elif m.get("passengers"):
+                need = f"{int(m['passengers']):,} PASSENGERS"
+            elif m.get("target"):
+                need = "TARGET // " + str(m["target"]).upper()
+            elif mtype == "COURIER":
+                need = "NOTHING TO CARRY"
+            else:
+                need = "-"
+            in_sys = bool(dest_sys) and dest_sys.casefold() == here_sys.casefold()
+            at_sta = docked and in_sys and bool(dest_sta) and dest_sta.casefold() == station.casefold()
+            ready = at_sta and (bool(m.get("redirected")) or mtype == "COURIER"
+                                or (bool(key) and count > 0 and aboard >= count and mtype in ("DELIVERY", "SOURCE", "MINING")))
+            ly = -1.0
+            if in_sys:
+                ly = 0.0
+            elif dest_sys:
+                pos = coords.get(dest_sys.casefold())
+                if pos is not None and here_pos is not None:
+                    ly = round(math.dist(pos, here_pos), 1)
+                elif pos is None:
+                    lookups.append(dest_sys)
+            try:
+                exp_txt = time.strftime("%H:%M", time.localtime(m["expiry"])) if m.get("expiry") else ""
+                if m.get("expiry") and m["expiry"] - now > 86400:
+                    exp_txt = time.strftime("%a %H:%M", time.localtime(m["expiry"])).upper()
+            except Exception:
+                exp_txt = ""
+            rows.append({"id": mid, "name": str(m["name"]).upper(), "say": str(m["name"]), "type": mtype, "giver": str(m.get("faction") or "").upper(),
+                         "system": dest_sys.upper(), "station": dest_sta.upper(), "ly": ly, "left": left, "expires": exp_txt,
+                         "reward": int(m.get("reward") or 0), "need": need, "inSystem": in_sys, "atStation": at_sta,
+                         "ready": ready, "aboard": aboard, "done": bool(m.get("redirected")), "wing": bool(m.get("wing")),
+                         "kill": bool(m.get("kills") or mtype in ("ASSASSINATE", "MASSACRE", "DISABLE"))})
+        rows.sort(key=lambda r: (r["left"] < 0, r["left"]))
+        if lookups:
+            self._mission_coords_lookup(sorted(set(lookups)))
+        session = list(getattr(s, "qml_mission_session", None) or [])
+        lamps = {
+            "hour": any(0 <= r["left"] < 3600 for r in rows),
+            "quarter": any(0 <= r["left"] < 900 for r in rows),
+            "handIn": any(r["ready"] for r in rows),
+            "cargo": any(r["aboard"] > 0 for r in rows),
+            "target": any(r["kill"] and r["inSystem"] and not r["done"] for r in rows),
+            "failed": any(x.get("kind") == "FAILED" for x in session),
+            "limit": len(rows) >= self.MISSION_LIMIT,
+        }
+        snap["missions"] = {
+            "rows": rows, "count": len(rows), "limit": self.MISSION_LIMIT, "lamps": lamps,
+            "readyCount": sum(1 for r in rows if r["ready"]), "rewards": sum(r["reward"] for r in rows),
+            "session": session[-8:][::-1],
+            "done": sum(1 for x in session if x.get("kind") == "DONE"),
+            "failed": sum(1 for x in session if x.get("kind") == "FAILED"),
+            "abandoned": sum(1 for x in session if x.get("kind") == "ABANDONED"),
+            "earned": sum(int(x.get("reward") or 0) for x in session),
+            "loading": hist is None,
+            "voice": bool(self.setup_overrides.get("mission_voice", True)),
+        }
+        if hist is not None:
+            self._mission_voice_tick(rows, int(getattr(s, "qml_dock_serial", 0) or 0))
+
+    def _mission_voice_tick(self, rows, dock_serial):
+        """Ship voice: a mission is close to running out; you're docked where one hands in."""
+        app = self.app
+        warned = self.__dict__.setdefault("_mission_warned", set())
+        told = self.__dict__.setdefault("_mission_told", set())
+        on = bool(self.setup_overrides.get("mission_voice", True))
+        said = False
+        for r in rows:
+            if 0 < r["left"] <= self.MISSION_WARN_S and r["id"] not in warned:
+                if not on or r["left"] < 60:
+                    warned.add(r["id"])
+                elif not said:             # one line per tick; the next one speaks next tick
+                    warned.add(r["id"])
+                    mins = max(1, int(round(r["left"] / 60.0)))
+                    app._voice_say("LOW", f"Mission expires in {mins} minutes. {r['say']}.",
+                                   kind="MISSION", key=f"mission-expiring:{r['id']}", cooldown=0)
+                    said = True
+            tag = f"{r['id']}:{dock_serial}"
+            if r["ready"] and tag not in told:
+                if not on:
+                    told.add(tag)
+                elif not said:
+                    told.add(tag)
+                    app._voice_say("MED", f"You can hand in a mission here. {r['say']}.",
+                                   kind="MISSION", key=f"mission-handin:{tag}", cooldown=0)
+                    said = True
+
     # ---- RHINO / SRV surface mining (2026-10-27) --------------------------------
     def _rhino_extras(self, m, active, now):
         s = self.app.state_data
@@ -13120,6 +13902,14 @@ class BridgeHost:
     def _debrief_extras(self, snap):
         snap["setupDebriefOnStart"] = bool(self.setup_overrides.get("debrief_on_start", True))
         snap["setupPowerplayCallouts"] = bool(self.setup_overrides.get("powerplay_callouts", False))
+        snap["setupMissionVoice"] = bool(self.setup_overrides.get("mission_voice", True))
+        snap["journalDir"] = str(legacy.JOURNAL_DIR)
+        snap["journalFound"] = _qml_journals_found(self.app)
+        snap["journalPicked"] = _JOURNAL_DIR_HOW == "picked"
+        snap["journalPickError"] = str(getattr(self, "_journal_pick_error", "") or "")
+        snap.update(self._supporter_snapshot())
+        snap.update(self._achievements_snapshot())
+        snap["setupPatchVoice"] = bool(self.setup_overrides.get("patch_voice", True))
         self.app._qml_powerplay_callouts = snap["setupPowerplayCallouts"]
         self.app._qml_collector_cfg = (str(self.setup_overrides.get("collector_group") or "A"),
                                        str(self.setup_overrides.get("collector_fire") or "SECONDARY"))
@@ -13650,7 +14440,7 @@ class BridgeHost:
 
                 if self.path == "/command":
                     command = str(data.get("command") or "").strip().lower()
-                    allowed = {"dock", "launch", "clear", "cancel", "nav_plot", "nav_memory_plot", "nav_memory_set", "nav_memory_capture", "combat_mode", "combat_enter", "combat_leave", "combat_threat", "combat_powerplant", "combat_best_target", "combat_egress", "combat_toggle_pips", "combat_toggle_subsystem", "combat_res_low", "combat_res_std", "combat_res_high", "combat_res_haz", "combat_res_all", "combat_res_plot", "combat_res_plot_index", "combat_fighter_1", "combat_fighter_2", "combat_fighter_recall", "combat_wing_target_1", "combat_wing_target_2", "combat_wing_target_3", "combat_navlock_1", "combat_navlock_2", "combat_navlock_3", "combat_firegroup_next", "trade_buy", "trade_sell", "trade_start", "trade_pause", "trade_config", "trade_route_search", "trade_route_use_index", "trade_best_search", "trade_best_use_index", "trade_learn_recent", "trade_trip_reset", "colonization_project_use_index", "colonization_find_supply", "colonization_supply_search", "save_data", "journal", "diagnostic", "cmdr_refresh", "mic_test", "hearing_test", "mic_hearing_check", "voice_test", "wizard_ptt_test", "ptt_map", "voice_toggle_input_mode", "voice_cycle_level", "voice_cycle_attention", "voice_set_attention", "ai_cycle_tool_mode", "ai_toggle_smart_auto", "ai_toggle_launch_rule", "ai_approve", "ai_reject", "clear_rules", "ai_usage_reset", "audio_rescan", "setup_preflight", "setup_binds", "setup_api_key_set", "setup_api_key_verify", "setup_setting", "station_refuel", "station_repair", "station_rearm", "control_bind", "control_bind_row", "control_clear", "control_clear_row", "control_cancel", "control_copy_hotkey", "control_set_hotkey", "control_clear_hotkey", "control_restore_hotkeys", "control_keyboard_capture_begin", "control_keyboard_capture_end", "control_conflict_ack", "ui_cue", "wizard_open", "wizard_close", "wizard_music_start", "wizard_music_stop", "wizard_runtime_gate", "wizard_narrate", "wizard_narrate_page_1", "wizard_narrate_page_2", "wizard_narrate_page_3", "wizard_narrate_page_4", "wizard_narrate_page_5", "wizard_narrate_page_6", "wizard_narrate_page_7", "page_help_start", "page_help_stop", "orientation_intro", "orientation_stopped", "orientation_complete", "ui_context", "sfx_select", "sfx_set_enabled", "sfx_import_path", "sfx_test", "sfx_reset", "audio_set_level", "audio_set_device", "voice_set_tuning",
+                    allowed = {"dock", "launch", "clear", "cancel", "nav_plot", "nav_memory_plot", "nav_memory_set", "nav_memory_capture", "combat_mode", "combat_enter", "combat_leave", "combat_threat", "combat_powerplant", "combat_best_target", "combat_egress", "combat_toggle_pips", "combat_toggle_subsystem", "combat_res_low", "combat_res_std", "combat_res_high", "combat_res_haz", "combat_res_all", "combat_res_plot", "combat_res_plot_index", "combat_fighter_1", "combat_fighter_2", "combat_fighter_recall", "combat_wing_target_1", "combat_wing_target_2", "combat_wing_target_3", "combat_navlock_1", "combat_navlock_2", "combat_navlock_3", "combat_firegroup_next", "trade_buy", "trade_sell", "trade_start", "trade_pause", "trade_config", "trade_route_search", "trade_route_use_index", "trade_best_search", "trade_best_use_index", "trade_learn_recent", "trade_trip_reset", "colonization_project_use_index", "colonization_find_supply", "colonization_supply_search", "save_data", "journal", "diagnostic", "cmdr_refresh", "mic_test", "hearing_test", "mic_hearing_check", "voice_test", "wizard_ptt_test", "ptt_map", "voice_toggle_input_mode", "voice_cycle_level", "voice_cycle_attention", "voice_set_attention", "ai_cycle_tool_mode", "ai_toggle_smart_auto", "ai_toggle_launch_rule", "ai_approve", "ai_reject", "clear_rules", "ai_usage_reset", "audio_rescan", "setup_preflight", "setup_binds", "setup_api_key_set", "setup_api_key_verify", "setup_setting", "achievement_note", "station_refuel", "station_repair", "station_rearm", "control_bind", "control_bind_row", "control_clear", "control_clear_row", "control_cancel", "control_copy_hotkey", "control_set_hotkey", "control_clear_hotkey", "control_restore_hotkeys", "control_keyboard_capture_begin", "control_keyboard_capture_end", "control_conflict_ack", "ui_cue", "wizard_open", "wizard_close", "wizard_music_start", "wizard_music_stop", "wizard_runtime_gate", "wizard_narrate", "wizard_narrate_page_1", "wizard_narrate_page_2", "wizard_narrate_page_3", "wizard_narrate_page_4", "wizard_narrate_page_5", "wizard_narrate_page_6", "wizard_narrate_page_7", "page_help_start", "page_help_stop", "orientation_intro", "orientation_stopped", "orientation_complete", "ui_context", "sfx_select", "sfx_set_enabled", "sfx_import_path", "sfx_test", "sfx_reset", "audio_set_level", "audio_set_device", "voice_set_tuning",
                                "mining_fg_a", "mining_fg_b", "mining_fg_c", "mining_fg_d", "mining_fg_e", "mining_reset", "mining_collector", "mining_plot_ring",
                                "debrief_say_this", "debrief_say_last"}
                     if command not in allowed:
@@ -13727,14 +14517,20 @@ class BridgeHost:
                         # always received an empty string and rejected every key.
                         # Keep the key in memory only; diagnostics never export it.
                         item["value"] = str(data.get("value") or "").strip()
+                    if command == "achievement_note":
+                        key = str(data.get("key") or "").strip().lower()
+                        if key not in _achievements.NOTES:
+                            self._json(400, {"ok": False, "error": "unknown achievement note"})
+                            return
+                        item["key"] = key
                     if command == "setup_setting":
                         name = str(data.get("name") or "").strip().lower()
                         allowed_setup_names = {
                             "auto_refuel", "auto_repair", "auto_rearm", "dynamic_pips", "auto_powerplant",
                             "auto_chaff", "auto_chaff_profile", "ai_trade_auto", "ai_mission_auto", "ai_travel_auto",
                             "ai_smart_auto", "commander_address", "ai_context", "ai_tool_mode", "bridge_mode",
-                            "debrief_on_start", "powerplay_callouts", "mining_wanted", "collector_group", "collector_fire", "collector_confirmed",
-                            "raw_targets", "trade_pad", "trade_stations",
+                            "debrief_on_start", "powerplay_callouts", "mission_voice", "patch_voice", "mining_wanted", "collector_group", "collector_fire", "collector_confirmed",
+                            "raw_targets", "trade_pad", "trade_stations", "journal_dir", "supporter_code",
                         }
                         if name not in allowed_setup_names:
                             self._json(400, {"ok": False, "error": "valid setup setting name required"})
@@ -13753,6 +14549,10 @@ class BridgeHost:
                                 return
                         elif name == "trade_stations":
                             value = "SPACE" if str(value or "").strip().upper() == "SPACE" else "ALL"
+                        elif name == "journal_dir":
+                            value = str(value or "").strip()[:500]
+                        elif name == "supporter_code":
+                            value = "".join(str(value or "").split())[:400]
                         elif name == "collector_group":
                             value = str(value or "A").strip().upper()[:1]
                             if not value or value not in "ABCDEFGH":
@@ -14065,6 +14865,10 @@ class BridgeHost:
                 self._engineering_extras(snap)
             except Exception as exc:
                 snap["engineering"] = {"status": f"ENGINEERING DATA ERROR // {str(exc)[:80].upper()}"}
+            try:
+                self._missions_extras(snap)
+            except Exception as exc:
+                snap["missions"] = {"status": f"MISSION DATA ERROR // {str(exc)[:80].upper()}"}
             self.shared.set(snap)
         except Exception as exc:
             snap = self.shared.get()
@@ -14266,6 +15070,8 @@ class BridgeHost:
                     self.app.start_auto_launch()
                 elif command == "clear":
                     self.app.start_clear_station_jump()
+                    if _ACH is not None:
+                        _ACH.add("clear_jumps")
                 elif command.startswith("mining_fg_"):
                     self.app._qml_select_fire_group("abcde".index(command[-1]))
                 elif command == "mining_collector":
@@ -14440,7 +15246,7 @@ class BridgeHost:
                 elif command == "page_help_stop":
                     self.app.after(0, self.app._page_help_stop)
                 elif command == "ui_context":
-                    page = max(0, min(14, int(item.get("page", 0))))
+                    page = max(0, min(16, int(item.get("page", 0))))
                     workspace = str(item.get("workspace") or "main").strip().lower()
                     def _set_ui_context():
                         self.app._qml_ui_context_page = page
@@ -14688,10 +15494,19 @@ class BridgeHost:
                     self.app.after(0, _qml_preflight)
                 elif command == "setup_binds":
                     self.app.after(0, self.app._setup_rescan)
+                elif command in {"setup_api_key_set", "setup_api_key_verify"} and (
+                        (getattr(self, "_api_verify_running", False)
+                         and time.time() - float(getattr(self, "_api_verify_last", 0.0) or 0.0) < 60.0)
+                        or time.time() - float(getattr(self, "_api_verify_last", 0.0) or 0.0) < 4.0):
+                    # 2.0.8 (issue #8): a held Enter key sent 86 checks in 2 s, and OpenAI answered
+                    # "too many requests". One check at a time, at most one every 4 seconds.
+                    print("[AI] key check skipped: one is already running or just finished", flush=True)
                 elif command in {"setup_api_key_set", "setup_api_key_verify"}:
                     # Verification is a real network request. Keep it off the Tk/backend
                     # event thread so the wizard stays responsive and the VERIFYING state
                     # can reach QML immediately.
+                    self._api_verify_running = True
+                    self._api_verify_last = time.time()
                     value = str(item.get("value") or "").strip() if command == "setup_api_key_set" else str(os.environ.get("OPENAI_API_KEY") or "").strip()
                     verify_command = command
                     self.app._ai_api_verify_status = "VERIFYING"
@@ -14740,6 +15555,8 @@ class BridgeHost:
                                 self.app._ai_api_verify_status = "FAILED"
                                 self.app._ai_api_verify_detail = detail
                                 self.app._native_set_status(detail)
+                            self._api_verify_running = False
+                            self._api_verify_last = time.time()
                             try:
                                 self.app.refresh_preferences_widgets()
                             except Exception:
@@ -14754,6 +15571,9 @@ class BridgeHost:
                 elif command in {"station_refuel", "station_repair", "station_rearm"}:
                     service = command.split("_", 1)[1]
                     self.app.after(0, lambda s=service: self.app._run_single_station_service_now(s))
+                elif command == "achievement_note":
+                    if _ACH is not None:
+                        _ACH.note(item.get("key"))
                 elif command == "setup_setting":
                     name = str(item.get("name") or "").strip().lower()
                     value = item.get("value")
@@ -14770,7 +15590,33 @@ class BridgeHost:
                                 self.app.auto_powerplant_var.set(bool(value))
                                 self.app._auto_powerplant_toggle_changed()
                                 self.setup_overrides[name] = bool(value); self._save_setup_overrides()
-                            elif name in ("debrief_on_start", "powerplay_callouts"):
+                            elif name == "journal_dir":
+                                # the player picked the folder Elite writes its journals to
+                                global _JOURNAL_DIR_HOW
+                                if value and not _journal_folder_ok(value):
+                                    self._journal_pick_error = "NO ELITE JOURNALS IN THAT FOLDER // PICK THE ONE WITH JOURNAL....LOG FILES"
+                                else:
+                                    self._journal_pick_error = ""
+                                    self.setup_overrides[name] = value; self._save_setup_overrides()
+                                    folder, _JOURNAL_DIR_HOW = _resolve_journal_dir(value)
+                                    _apply_journal_dir(folder)
+                                    self.app._qml_journal_found_cache = None
+                            elif name == "supporter_code":
+                                # 2.0.8: only a code that checks out is saved; empty removes it
+                                self._supporter_checks = int(getattr(self, "_supporter_checks", 0)) + 1
+                                if not value:
+                                    self._supporter_error = ""
+                                    self.setup_overrides[name] = ""; self._save_setup_overrides()
+                                else:
+                                    got = _supporter_codes.read_code(value)
+                                    if got.get("ok"):
+                                        self._supporter_error = ""
+                                        self.setup_overrides[name] = value; self._save_setup_overrides()
+                                        print(f"[SUPPORTER] code accepted // {got.get('tierName')} {got.get('year')} // serial {got.get('serial')}", flush=True)
+                                    else:
+                                        self._supporter_error = str(got.get("reason") or "That code didn't work.")
+                                        print("[SUPPORTER] code refused", flush=True)
+                            elif name in ("debrief_on_start", "powerplay_callouts", "mission_voice", "patch_voice"):
                                 self.setup_overrides[name] = bool(value); self._save_setup_overrides()
                             elif name == "mining_wanted":
                                 self.setup_overrides[name] = list(value); self._save_setup_overrides()
@@ -14915,7 +15761,7 @@ class BridgeHost:
                                 self.app.controller_manager.bindings.pop(action, None)
                             except Exception:
                                 pass
-                            self.app._save_controller_bindings()
+                            self.app._save_controller_bindings_file()      # 2.0.8: was a name that doesn't exist, so CLEAR never saved
                             self.app.controller_manager.status = f"Cleared controller binding for {self.app._controller_action_label(action)}."
                             self.app._native_set_status(self.app.controller_manager.status)
                             print(f"[CONTROL MAP] CLEAR complete row={row_index} action={action}", flush=True)

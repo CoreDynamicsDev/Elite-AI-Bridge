@@ -171,6 +171,13 @@ svg("jack_o_lantern", f'<g transform="translate(32,60) scale(2.3)">'
                       f'<path d="M-7,-15 L-4,-11 L-10,-11 Z M7,-15 L10,-11 L4,-11 Z M-1,-10 L1,-10 L0,-8 Z" fill="#ffd257" stroke="{INK}" stroke-width="0.4"/>'
                       f'<path d="M-9,-6 L-6,-4 L-3,-6 L0,-4 L3,-6 L6,-4 L9,-6 L7,-2 L-7,-2 Z" fill="#ffd257" stroke="{INK}" stroke-width="0.4"/>'
                       f'<path d="M0,-21 C0,-24 2,-25 3.5,-25.5" stroke="#4d3a18" stroke-width="2.6" fill="none" stroke-linecap="round"/></g>')
+# skull (v80, 2026-11-17): cartoon, bone white, falls with the jack-o'-lanterns
+svg("skull", f'<path d="M32,6 C18,6 10,16 10,28 C10,36 14,41 19,43 L19,52 C19,55 21,57 24,57 L40,57 C43,57 45,55 45,52 L45,43 '
+             f'C50,41 54,36 54,28 C54,16 46,6 32,6 Z" fill="#ece6d4" stroke="{INK}" stroke-width="1.6" stroke-linejoin="round"/>'
+             f'<path d="M14,22 C16,14 22,10 28,9" stroke="#ffffff" stroke-width="2" fill="none" opacity="0.6" stroke-linecap="round"/>'
+             f'<ellipse cx="23.5" cy="30" rx="6" ry="6.5" fill="#1a1a1a"/><ellipse cx="40.5" cy="30" rx="6" ry="6.5" fill="#1a1a1a"/>'
+             f'<path d="M32,36 L35,42 L29,42 Z" fill="#1a1a1a"/>'
+             f'<path d="M24,47 L40,47 M27,47 L27,56 M32,47 L32,57 M37,47 L37,56" stroke="{INK}" stroke-width="1.3" fill="none"/>')
 svg("ghost", f'<path d="M14,58 L14,28 C14,14 22,6 32,6 C42,6 50,14 50,28 L50,58 L44,52 L38,58 L32,52 L26,58 L20,52 Z" '
              f'fill="#f4f6f8" stroke="{INK}" stroke-width="1.6" stroke-linejoin="round"/>'
              f'<ellipse cx="26" cy="26" rx="3" ry="4.5" fill="#1a1a1a"/><ellipse cx="38" cy="26" rx="3" ry="4.5" fill="#1a1a1a"/>'

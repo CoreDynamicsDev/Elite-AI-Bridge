@@ -104,7 +104,7 @@ Item {
     // ================================================================= LEFT: docking + launch
     Section {
         id: dockPlate
-        x: 0; y: 0; width: au.colW; height: au.bodyH * 0.52
+        x: 0; y: 0; width: au.colW; height: au.bodyH * 0.43      // 2.0.8: shorter, so CALLOUTS has room for PATCH EARNED
         title: "AFTER YOU DOCK"
         blurb: "Station services the Bridge buys for you as soon as you land, when the station has them."
         SettingRow { name: "AUTO REFUEL"; line: "Fills the tank."; on: bridge.setupAutoRefuel; onFlipped: (v) => bridge.setSetupBool("auto_refuel", v) }
@@ -114,7 +114,7 @@ Item {
     Section {
         id: launchPlate
         x: 0; y: dockPlate.height + au.g; width: au.colW; height: au.bodyH - y
-        title: "STARTUP, LAUNCH + POWERPLAY"
+        title: "STARTUP, LAUNCH + CALLOUTS"
         blurb: "Clear + Jump after launch turns itself off when you close the Bridge."
         SettingRow {
             name: "SESSION DEBRIEF AT STARTUP"
@@ -133,6 +133,18 @@ Item {
             line: "Merit callouts, and the AI commenting when a sale earns no merits. Leave off unless you play Powerplay."
             on: bridge.setupPowerplayCallouts
             onFlipped: (v) => bridge.setSetupBool("powerplay_callouts", v)
+        }
+        SettingRow {
+            name: "MISSION WARNINGS"
+            line: "The ship voice says when a mission has 30 minutes left, and when you dock where one can be handed in."
+            on: bridge.setupMissionVoice
+            onFlipped: (v) => bridge.setSetupBool("mission_voice", v)
+        }
+        SettingRow {
+            name: "PATCH EARNED"
+            line: "A sound, and the ship voice names a new patch (Balanced and Talkative). Off still shows it on the deck."
+            on: bridge.setupPatchVoice
+            onFlipped: (v) => bridge.setSetupBool("patch_voice", v)
         }
     }
 
