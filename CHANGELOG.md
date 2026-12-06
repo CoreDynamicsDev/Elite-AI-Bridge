@@ -1,5 +1,38 @@
 # Changelog
 
+## 2.0.9 - 2026-12-06
+
+### New
+- Flight Deck: in space the station services keys become one wide BOOST key (your Elite boost
+  key). In supercruise the same key is Supercruise Overcharge. Docked, they stay REFUEL, REPAIR,
+  REARM.
+- Navigation deck keys in the same order as the Flight Deck: DOCK, LAUNCH, CLEAR + JUMP.
+
+### Fixed
+- Auto Launch and Dock back out of the galaxy and system maps, side panels and station services
+  first (up to three presses of Back) instead of stopping.
+- Auto Launch waits up to 120 s for the game to confirm the undock (slow pad lifts were reported
+  as failures although the ship launched).
+- Dock waits up to 8 s for the left panel, and closes it again if the dock stops. Clear + Jump
+  waits up to 8 s for the hardpoints or cargo scoop to close.
+- After-dock automation (refuel, repair, rearm) and everything else that reacts to game events
+  keeps working when the PC clock is off by up to 2 minutes.
+- ELITE KEY PROFILE: Elite's own BindingLoadingErrors.log decides which devices are missing once
+  the running Elite has written it. Before that the Bridge's own controller check only shows a
+  WAITING row, with no Master Caution or voice.
+- Target Power Plant works with only Cycle Next Subsystem bound.
+- Starting the Bridge a second time brings the running one to the front again.
+- No new "Elite AI Bridge vX.Y.Z" folder in AppData\Local for every version (one folder,
+  AppData\Local\EliteAIBridge\Elite AI Bridge).
+- A slow or empty process check no longer counts as Elite closed (three misses in a row), and a
+  half-written Status.json keeps the status file connected while it retries.
+
+### Changed
+- The FSD charge ring no longer counts 5 to 1 (Elite gives no countdown, so it drifted). It
+  sweeps and reads FSD CHARGING until the jump.
+- commands.log: a stop because Elite lost focus names the program that was in front (file name
+  only), and every ELITE DATA change is logged with what the Bridge saw.
+
 ## 2.0.8 - 2026-11-28
 
 ### New

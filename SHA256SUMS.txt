@@ -1,5 +1,5 @@
 8768d7f3caf811233e9530effecaab32ec5b41bcf7200d5e3bd1261e9fd77fd1  ./branding/Elite_AI_Bridge.ico
-4bc6d9553e0139b02601143e6a1780916c0404a26304c63e33957f0bc474ec76  ./BUILD_INSTALLER.bat
+2689022abf84a4e1efbf02ac77e410837f9ede6b96ec2361c911463827e3356d  ./BUILD_INSTALLER.bat
 4f19629a44401d510c04e624fcee0d966f01f17e4b1f0dedf1641aa668ef7747  ./DISCLAIMER.md
 8768d7f3caf811233e9530effecaab32ec5b41bcf7200d5e3bd1261e9fd77fd1  ./Elite AI Bridge/assets/Elite_AI_Bridge.ico
 cb30269ba198c640af27309c0e244a9a48c8bb6713c4b6f4e34513324c49b626  ./Elite AI Bridge/backend/achievements.py
@@ -9,7 +9,7 @@ af9b6012869d34bb9c21d84f846c09506962b7387188d84fce0b3a05b9d7e17e  ./Elite AI Bri
 9abce3b1436d46a0cb2cd02bbbdc5d97e5c2d0e1fdb884c8c84e93bfaee67c17  ./Elite AI Bridge/backend/Assets/hero_console_shell_2560.png
 b522e1593b56a42ae661c1a121c99db7c762828912ececd2131f0154ac33f092  ./Elite AI Bridge/backend/Assets/hero_console_shell_3840.png
 a2c1bbf2fc3b461c7a3ca92a61f6780ca6d778835be7c039d5d2bb9fa93994c5  ./Elite AI Bridge/backend/Assets/hero_console_shell_5120.png
-e4f48f0e82cea92bc56ac9edd0b39fa753bf065d858425443c182f64fd645334  ./Elite AI Bridge/backend/backend_host.py
+ba1c0b7b24496156374e2cbd85513bb200f05063844e3e0bf4c608a828a9f575  ./Elite AI Bridge/backend/backend_host.py
 fc536aea605fe7c24fc7d2b52a4e81f52ef7810ee6f0192ae63b64212c505f2a  ./Elite AI Bridge/backend/EliteAIBridge_v0_12_95.py
 5fb549dd1b33f6d95dcf1265c1e63de05a57881704db4173774e972d360a2d37  ./Elite AI Bridge/backend/README.txt
 e5df730e2225123cf266afff0c7769b8e8fd12a1ef8303f3f5f8783f7c6d5f05  ./Elite AI Bridge/backend/requirements.txt
@@ -36,7 +36,7 @@ a3728af341617ea253428758f1e228d00bc782159e6395b4c4b3772b04faf3b6  ./Elite AI Bri
 1e9679ec15d3edd7e46bd59ef40569bbc1e88a99a994aad2ca7add2cb992598f  ./Elite AI Bridge/docs/THIRD_PARTY_NOTICES.md
 c08c9c25971f57e8825f0b9fa007e28874c7fed74de26b94dd779051b08aa306  ./Elite AI Bridge/frontend/assets/make_asteroid.py
 de2f74fe82b6a317ef3669b43ceb4b13efdc3cf15dd8b9337621aa59c576c69a  ./Elite AI Bridge/frontend/boot_splash.py
-48d63c6f58e5b8ed87b1d88ba25a104d9b884e001ff1ddb6c42dca561ec87739  ./Elite AI Bridge/frontend/main.py
+f916ae86b10145f3238b082af5b97ca7392817e82f4973b0a18095c835c70187  ./Elite AI Bridge/frontend/main.py
 3359a072527ca1a335c7f0b28f5eb32c7ac1af7f152cce2077aaac9922869c7f  ./Elite AI Bridge/frontend/qml/assets/ship_art/ship_cat_large_combat.png
 0ec6f86592a474b9541a8434b2e509d4226df80e232191d0c50038e9ad64daef  ./Elite AI Bridge/frontend/qml/assets/ship_art/ship_cat_large_freighter_hauler.png
 661d06959c8acf67eaafa030b433750c39301662654faa0fc69e244bc86d59c1  ./Elite AI Bridge/frontend/qml/assets/ship_art/ship_cat_large_passenger_luxury_liner.png
@@ -50,10 +50,10 @@ bd076f79851da9fb4171179a99d997355e99cfc8e99a223b1615804edc38b779  ./Elite AI Bri
 25f464dc2456945f5c5c83ecbe2b07a53c733e921f0bd6e3d06047907625608e  ./Elite AI Bridge/frontend/qml/pages/Combat.qml
 1809b6557972256768784ffd98fc925306924c54ea21e2178f76f4bf4820fa3a  ./Elite AI Bridge/frontend/qml/pages/Commander.qml
 f5e11bad97e84db7d5180da2178c690a5709e1bb94dda23f45efaa5598d745ca  ./Elite AI Bridge/frontend/qml/pages/Engineering.qml
-7dd5c2c763c963b51e724d4fb41954978de30c693d8664f48cd092cddb59215c  ./Elite AI Bridge/frontend/qml/pages/FlightDeck.qml
+4a7f1c5a6259d438b62d379a502018871358bcfef2737f53e2d58bb38410744b  ./Elite AI Bridge/frontend/qml/pages/FlightDeck.qml
 e3728384b2c53783281d55944186e725f5d9b483161ee8da8d12b62cf26ee88a  ./Elite AI Bridge/frontend/qml/pages/Mining.qml
 a31d4b206df55d7e01e91951a730b2d2f8d126c7fa36888fe7bd02f90b76886a  ./Elite AI Bridge/frontend/qml/pages/Missions.qml
-be9fd8022c0a35850182e89206f326375c52cfb2a44b4499c7b2bb6d2e392511  ./Elite AI Bridge/frontend/qml/pages/Navigation.qml
+c5423b1261c7857c00dbb5ad40b5772d4c0849ce9647f9b6cac908444a36822a  ./Elite AI Bridge/frontend/qml/pages/Navigation.qml
 8e1b426279ae9bf32e72ae4127978ed1f178c0e35f3a0577a35024d219b879f8  ./Elite AI Bridge/frontend/qml/pages/Patches.qml
 15c88a22319c78ece9013477410f86f52bdbdb56476c3690793e2e71bf59be1e  ./Elite AI Bridge/frontend/qml/pages/SetupAutomation.qml
 3ff71d41dbf02142ad6b3006d0fde85dcbfaa28cc44c88f5feddb6303738ffcb  ./Elite AI Bridge/frontend/qml/pages/SetupControls.qml
@@ -280,12 +280,12 @@ a32079c50a6390bded34b0d0eb2779c1b83f9e964083b6c452482ed3f73ba101  ./Elite AI Bri
 acf0f993ec25b93ac45b7a60bc90ab5a47211a3631104b081cbad71c386e2459  ./Elite AI Bridge/README.txt
 788200245b3ea2d6b75599a7b6695dbf41732ba1a2c7c50a5a63382d5d527a49  ./Elite AI Bridge/requirements.txt
 e8fbc55e0caa7375d512f08996f683eb1f28e1add9e1a03b428cf6fe6b736711  ./Elite AI Bridge/START_HERE.bat
-19cbcfb6d8dd1a84f874be15413b6295e579293ac9c72a910035863f5699673d  ./Elite_AI_Bridge_Setup.iss
+617619e3b315e832f4aa1425eefd3b5ad55e25f889b1555b1fbaca98f9a99e60  ./Elite_AI_Bridge_Setup.iss
 2dc039694aaee2135a916ee3b326a6b7be328b64c1ad378281412b495d973fe1  ./LICENSE.txt
 63542f07c316604f6dfc1a914fcfd0b824efd24e16053876a891af8ca08c3c47  ./PRIVACY_AND_API_KEYS.md
 5e594d4f30557ad74576a0f8a4c60067444f98e1cf6b1d74ec76a89ef095886c  ./README.md
 9429472b8e77c87045d3d07e851e8ae86d2e9a4f8f41c74e7d57a51a26c9c321  ./README_BOOT_SPLASH.md
-fbf57a0dbfd3586a46b901beb3c59676153014be1176e46aa5b7ddf17adff209  ./README_BUILD.txt
+7f79f9550ef2675031c8c7a24d18cce55c08e728d76739f640320834c2b8ca07  ./README_BUILD.txt
 1c0e238a3cf455791bd6b1353df012c2b0c81ae5e9291220979b4cc725716dc3  ./README_FIRST.txt
 788200245b3ea2d6b75599a7b6695dbf41732ba1a2c7c50a5a63382d5d527a49  ./requirements.txt
 88ad8394d86a60c316213302f239a109ccf4dc0c4a9bb5c41b2e60ff7bc1e3b5  ./RUN_CURRENT_SOURCE.bat

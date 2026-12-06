@@ -185,12 +185,12 @@ Item {
                 width: shipBezel.iw * 0.345; height: shipBezel.ih - y - cells.height - 22 * deck.s
                 readonly property string mode: !deck.eliteLive ? "loadout"
                                                : (bridge.shipScooping ? "scoop" : (String(bridge.fsdState) === "CHARGING" ? "charge" : "loadout"))
-                // charge timing: Elite gives no countdown, so the ring runs from when charging starts
+                // charge: Elite gives no countdown, so the ring just sweeps while the drive charges (no number)
                 property double chargeT0: 0
                 property real chargeK: 0
                 onModeChanged: { if (mode === "charge") { chargeT0 = Date.now(); chargeK = 0 } }
                 Timer { interval: 50; repeat: true; running: mid.mode === "charge" && deck.visible
-                        onTriggered: { mid.chargeK = Math.min(1, (Date.now() - mid.chargeT0) / 5000); ring.requestPaint() } }
+                        onTriggered: { mid.chargeK = ((Date.now() - mid.chargeT0) % 1600) / 1600; ring.requestPaint() } }
 
                 Column {
                     visible: mid.mode === "loadout"
@@ -241,9 +241,9 @@ Item {
                     }
                     Column {
                         anchors.centerIn: ring
-                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: String(Math.max(1, Math.ceil(5 * (1 - mid.chargeK)))); color: Theme.info
-                               font.family: Theme.crtFont; font.pixelSize: 110 * deck.s }
-                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: "FSD CHARGING"; color: Theme.info; font.family: Theme.crtFont; font.pixelSize: 26 * deck.s }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: "FSD"; color: Theme.info
+                               font.family: Theme.crtFont; font.pixelSize: 90 * deck.s }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: "CHARGING"; color: Theme.info; font.family: Theme.crtFont; font.pixelSize: 26 * deck.s }
                     }
                     Text { anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; width: parent.width
                            horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
@@ -584,6 +584,7 @@ Item {
         readonly property bool bindsReady: bridge.eliteControlsReady
         readonly property string bindsReason: String(bridge.eliteControlReason || "") !== "" ? String(bridge.eliteControlReason).toUpperCase() : "ELITE KEY BINDS NOT FOUND // SEE SETUP > CONTROLS"
         readonly property bool docked: String(bridge.gameState).toUpperCase() === "DOCKED"
+        readonly property bool supercruise: String(bridge.gameState).toUpperCase() === "SUPERCRUISE"
         property string lastService: ""
 
         function keyState(running, needsDock) {
@@ -640,8 +641,24 @@ Item {
                 width: actionPanel.divW; height: actionPanel.keyH
                 Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: 4 * deck.s; height: parent.height; radius: 2 * deck.s; color: "#0b0b0a"; border.color: "#3e3b32"; border.width: 1 }
             }
+            // 2.0.9: docked, this group is STATION SERVICES; in space (where those three can't
+            // run) it is FLIGHT with one wide BOOST key, which is Supercruise Overcharge in
+            // supercruise (same Elite key, UseBoostJuice).
+            DeckKey {
+                visible: !actionPanel.docked
+                width: actionPanel.keyW * 3 + actionPanel.keyGap * 2; height: actionPanel.keyH
+                cap: "grey"
+                title: "BOOST"
+                readonly property bool sc: actionPanel.supercruise
+                legend: sc ? "SUPERCRUISE OVERCHARGE (SCO DRIVE)" : "ENGINE BOOST // SCO IN SUPERCRUISE"
+                keyState: actionPanel.keyState(false, false); unavailableReason: actionPanel.reason(false)
+                tooltip: sc ? "SUPERCRUISE OVERCHARGE" : "ENGINE BOOST"
+                tooltipDetail: "YOUR ELITE BOOST KEY, PRESSED ONCE"
+                onActivated: bridge.requestCommand("deck_boost")
+                onDenied: (r) => deck.denied("BOOST UNAVAILABLE", r)
+            }
             Repeater {
-                model: [["REFUEL", "station_refuel", "FILL THE TANK"], ["REPAIR", "station_repair", "FIX HULL + MODULES"], ["REARM", "station_rearm", "RESTOCK AMMO"]]
+                model: actionPanel.docked ? [["REFUEL", "station_refuel", "FILL THE TANK"], ["REPAIR", "station_repair", "FIX HULL + MODULES"], ["REARM", "station_rearm", "RESTOCK AMMO"]] : []
                 DeckKey {
                     width: actionPanel.keyW; height: actionPanel.keyH
                     cap: "grey"
@@ -658,7 +675,7 @@ Item {
         Text {
             x: 26 * deck.s + (actionPanel.keyW + actionPanel.keyGap) * 3 + actionPanel.divW + actionPanel.keyGap
             y: actionPanel.keyY - height - 6 * deck.s
-            text: "STATION SERVICES"
+            text: actionPanel.docked ? "STATION SERVICES" : "FLIGHT"
             color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(8, 13 * deck.s); font.letterSpacing: 3 * deck.s
         }
 

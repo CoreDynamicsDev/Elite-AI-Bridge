@@ -1,6 +1,6 @@
-ELITE AI BRIDGE 2.0.8 - INSTALLER SOURCE
+ELITE AI BRIDGE 2.0.9 - INSTALLER SOURCE
 
-This source package contains the 2.0.8 build: the 2.0 retro redesign, setup wizard,
+This source package contains the 2.0.9 build: the 2.0 retro redesign, setup wizard,
 guided tours, in-game overlay and the Supertonic local voice, the 2.0.1 fixes
 (ELITE lamp at the main menu, old colony sites) and update notice, the 2.0.2 FLEET view
 on the Commander page, the 2.0.3 changes (update check on every start, working voice
@@ -12,13 +12,16 @@ decorations, ten screen colours) and the 2.0.7 changes (setup picks Python 3.12 
 real turkey sound, earnings counter to 10 digits, contact and test pilot lines, setup log in the
 support file) and the 2.0.8 changes (Patches page with supporter codes and 28 achievement
 patches, journal folder finder, CRISP screen key, TURN AI OFF, holiday decorations off by
-default, docking panel wait fix, controller CLEAR fix).
+default, docking panel wait fix, controller CLEAR fix) and the 2.0.9 changes (Auto Launch and Dock
+back out of maps and panels first and wait longer, Flight Deck BOOST key, key profile check
+follows Elite's own log, game events still count when the PC clock is off, FSD charge ring
+without a countdown, one AppData folder for every version).
 Python bytecode caches are not part of the release source.
 
 COMPILE ON WINDOWS
 1. Install Inno Setup 6 if it is not already installed.
 2. Double-click BUILD_INSTALLER.bat.
-3. Finished installer: Output\Elite_AI_Bridge_Setup_2.0.8.exe
+3. Finished installer: Output\Elite_AI_Bridge_Setup_2.0.9.exe
 
 TEST BEFORE UPLOAD
 Install the generated EXE on a Windows user account that has never run the Bridge

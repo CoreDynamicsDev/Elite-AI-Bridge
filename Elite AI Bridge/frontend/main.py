@@ -118,7 +118,7 @@ LIVE_COMMANDS = {
     "trade_route_search", "trade_route_use_index", "trade_best_search", "trade_best_use_index", "trade_learn_recent",
     "station_refuel", "station_repair", "station_rearm",
 }
-APP_VERSION = "2.0.8"
+APP_VERSION = "2.0.9"
 # 2.0.1 update notice: the Bridge only asks GitHub which release is newest and shows it.
 # It never downloads or runs anything; DOWNLOAD opens the release page in the browser.
 UPDATE_API_URL = "https://api.github.com/repos/CoreDynamicsDev/Elite-AI-Bridge-Download/releases/latest"
@@ -215,7 +215,9 @@ def _activate_existing_bridge_window() -> None:
             buf = ctypes.create_unicode_buffer(length + 1)
             user32.GetWindowTextW(hwnd, buf, length + 1)
             title = str(buf.value or "")
-            if title.startswith("Elite AI Bridge v"):
+            # 2.0.9: the window is titled "Elite AI Bridge 2.0" ("... LAB" in the Lab) since the
+            # redesign, so a second start never brought the running Bridge forward.
+            if title in ("Elite AI Bridge 2.0", "Elite AI Bridge LAB") or title.startswith("Elite AI Bridge v"):
                 found["hwnd"] = hwnd
                 return False
             return True
@@ -4404,7 +4406,13 @@ if __name__ == "__main__":
         except Exception:
             pass
     app = QApplication(sys.argv)
-    app.setApplicationName(f"Elite AI Bridge v{APP_VERSION}")
+    # 2.0.9 (Xariss00): Qt keeps its screen cache in %LOCALAPPDATA%\<application name>, and the
+    # name used to carry the version, so every update left a new "Elite AI Bridge vX.Y.Z" folder.
+    # A fixed organisation + name puts it in one folder under %LOCALAPPDATA%\EliteAIBridge.
+    # (QSettings everywhere name "EliteAIBridge" / "QMLFrontend" explicitly, so they don't move.)
+    app.setOrganizationName("EliteAIBridge")
+    app.setApplicationName("Elite AI Bridge")
+    app.setApplicationVersion(APP_VERSION)
     app_icon = _resource_path(Path("assets") / "Elite_AI_Bridge.ico")
     if app_icon.exists():
         app.setWindowIcon(QIcon(str(app_icon)))

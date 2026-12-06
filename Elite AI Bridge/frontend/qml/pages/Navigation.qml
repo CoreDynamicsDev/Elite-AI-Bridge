@@ -801,16 +801,6 @@ Item {
             }
             DeckKey {
                 width: actionPanel.keyW; height: actionPanel.keyH
-                title: "CLEAR + JUMP"
-                readonly property bool run: actionPanel.bstate.indexOf("CLEAR STATION") === 0
-                legend: run ? bridge.bridgeMessage : "EXIT & ENGAGE FSD"
-                keyState: actionPanel.keyState(run); unavailableReason: actionPanel.bindsReason
-                tooltip: "CLEAR THE STATION AND JUMP"; tooltipDetail: "LEAVES MASS LOCK, THEN ENGAGES THE FSD"
-                onActivated: bridge.requestCommand("clear")
-                onDenied: (r) => nv.denied("CLEAR + JUMP UNAVAILABLE", r)
-            }
-            DeckKey {
-                width: actionPanel.keyW; height: actionPanel.keyH
                 title: "DOCK"
                 readonly property bool run: actionPanel.bstate === "DOCKING PROTOCOL" || actionPanel.bstate === "REQUEST DOCKING"
                 legend: run ? bridge.bridgeMessage : "REQUEST DOCKING"
@@ -828,6 +818,16 @@ Item {
                 tooltip: "LAUNCH FROM THE PAD"; tooltipDetail: "AUTO LAUNCH SEQUENCE"
                 onActivated: bridge.requestCommand("launch")
                 onDenied: (r) => nv.denied("LAUNCH UNAVAILABLE", r)
+            }
+            DeckKey {
+                width: actionPanel.keyW; height: actionPanel.keyH
+                title: "CLEAR + JUMP"
+                readonly property bool run: actionPanel.bstate.indexOf("CLEAR STATION") === 0
+                legend: run ? bridge.bridgeMessage : "EXIT & ENGAGE FSD"
+                keyState: actionPanel.keyState(run); unavailableReason: actionPanel.bindsReason
+                tooltip: "CLEAR THE STATION AND JUMP"; tooltipDetail: "LEAVES MASS LOCK, THEN ENGAGES THE FSD"
+                onActivated: bridge.requestCommand("clear")
+                onDenied: (r) => nv.denied("CLEAR + JUMP UNAVAILABLE", r)
             }
             Item {
                 width: actionPanel.divW; height: actionPanel.keyH

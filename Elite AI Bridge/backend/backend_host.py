@@ -2490,7 +2490,7 @@ ELITE_CONTROL_COMMANDS = {
     "combat_wing_target_1", "combat_wing_target_2", "combat_wing_target_3",
     "combat_navlock_1", "combat_navlock_2", "combat_navlock_3",
     "combat_firegroup_next", "station_refuel", "station_repair", "station_rearm",
-    "trade_buy", "trade_sell", "trade_start",
+    "trade_buy", "trade_sell", "trade_start", "deck_boost",
 }
 
 
@@ -3930,16 +3930,50 @@ def _elite_process_running():
     try:
         proc = subprocess.run(
             ["tasklist", "/FO", "CSV", "/NH"],
-            capture_output=True, text=True, timeout=2.0, check=False,
+            capture_output=True, text=True, timeout=4.0, check=False,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         low = (proc.stdout or "").casefold()
         running = "elitedangerous64.exe" in low or "elitedangerous.exe" in low
     except Exception:
         running = None
+    # 2.0.9 (Cearlan: ELITE DATA dropped for 5 to 10 s now and then): one empty or slow
+    # tasklist answer on a busy PC no longer counts as "Elite closed". It takes 3 misses in
+    # a row (about 4 s) after Elite was seen running.
+    if running is False and _ELITE_PROCESS_CACHE.get("seen"):
+        misses = int(_ELITE_PROCESS_CACHE.get("misses", 0) or 0) + 1
+        _ELITE_PROCESS_CACHE["misses"] = misses
+        if misses < 3:
+            running = True
+    else:
+        _ELITE_PROCESS_CACHE["misses"] = 0
+    if running is True:
+        _ELITE_PROCESS_CACHE["seen"] = True
+    elif running is False:
+        _ELITE_PROCESS_CACHE["seen"] = False
     _ELITE_PROCESS_CACHE["checked"] = now
     _ELITE_PROCESS_CACHE["running"] = running
     return running
+
+
+# 2.0.9: every change of the ELITE DATA state goes in commands.log with what the Bridge
+# saw, so a drop like Cearlan's shows its cause in the next support file.
+_ELITE_DATA_LOG = {"state": None}
+
+
+def _qml_log_elite_data(app, state, proc, s):
+    prev = _ELITE_DATA_LOG.get("state")
+    if state == prev:
+        return
+    _ELITE_DATA_LOG["state"] = state
+    try:
+        game = "running" if proc is True else ("not found" if proc is False else "unknown")
+        why = (f"game process {game} | journal {'read' if s.journal_connected else 'NOT READ'}"
+               f" | status file {'read' if s.status_connected else 'NOT READ'}"
+               f" | last event {str(getattr(s, 'last_event', '') or '-')}")
+        app._qml_command_file_log("DATA", f"ELITE DATA {prev or 'START'} -> {state} | {why}")
+    except Exception:
+        pass
 
 
 # Audio device lists. Windows reports every device once per audio system (MME,
@@ -4568,6 +4602,7 @@ def build_live_snapshot(app: legacy.BridgeApp) -> dict[str, Any]:
     # loaded into a ship or on foot.
     if elite_telemetry_state == "CONNECTED" and not _elite_in_session(getattr(s, "status", None)):
         elite_telemetry_state = "MENU"
+    _qml_log_elite_data(app, elite_telemetry_state, elite_process, s)
 
     # Never turn missing telemetry into plausible ship state. Status flags default
     # to false, which previously made a clean PC look like a real ship in normal
@@ -6529,8 +6564,10 @@ class HeadlessBridgeApp(legacy.BridgeApp):
                 "NEEDS ATTENTION" if prof.get("major") else "WAITING",
                 f"{prof['preset'] or 'Your profile'} uses "
                 + ", ".join(f"{r['maker']} {r['id']} ({r['count']} keys)" for r in prof["missing"])
-                + (", not connected" if prof["source"] == "connected controllers" else ", which Elite couldn't find when it started")
-                + ". Elite may be using another profile, so Bridge keys can miss. Turn it on and restart Elite.",
+                + ((", which Elite couldn't find when it started. Elite may be using another profile, so Bridge keys can miss. Turn it on and restart Elite.")
+                   if prof.get("confirmed") else
+                   (". The Bridge can't see that ID, but Elite hasn't reported it missing, so this is only a check: "
+                    "if your keys work in Elite, ignore it. Elite's own log decides once Elite starts.")),
             )] if prof["missing"] else []),
             (
                 "Microphone",
@@ -6889,7 +6926,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
             ("YOUR SHIP", "Your ship: hull, fuel, power and shields, and the four modules that matter most in flight. While your frame shift drive charges or you scoop fuel, the middle shows that instead."),
             ("EVENT LOG", "Everything Elite tells the Bridge, newest at the top: comms, scans, docking, jumps and more. The buttons above it switch to your cargo hold and your full loadout."),
             ("ROUTE", "The next jumps on your plotted route. Green stars can be scooped for fuel, amber ones can't."),
-            ("ACTION KEYS", "The flight keys: Dock, Launch, Clear and Jump, and station services. Click a key and the Bridge does it for you. Cancel always stops it."),
+            ("ACTION KEYS", "The flight keys: Dock, Launch, Clear and Jump. Docked, the next keys are station services; in space they become Boost, which is Supercruise Overcharge in supercruise. Click a key and the Bridge does it for you. Cancel always stops it."),
         ],
         11: [
             ("AFTER YOU DOCK", "This is the Automation page: everything the Bridge does on its own. After You Dock, it can refuel, repair and rearm for you."),
@@ -8915,7 +8952,9 @@ class HeadlessBridgeApp(legacy.BridgeApp):
                     raise RuntimeError(f"the {name} is out and has no keyboard key in Elite, so it can't be closed.")
                 self.native_command_status = f"Clear Station + FSD: closing the {name}."
                 self._native_tap(binding, 0.08)
-                if not self._wait_for(lambda f=flag: not s.flag(f), timeout=3.0, interval=0.05):
+                # 2.0.9 (Cearlan, 12-02): waited 3 s, but on his PC Status.json came 4 to 5 s late, so
+                # a closed hardpoint still looked open. Same patience as the dock panel wait (8 s).
+                if not self._wait_for(lambda f=flag: not s.flag(f), timeout=self._QML_DOCK_PANEL_WAIT_S, interval=0.05):
                     raise RuntimeError(f"the {name} didn't close; stopped before boosting.")
                 self._native_command_log(f"Clear Station + FSD | {name.upper()} CLOSED")
         return super()._clear_station_jump_worker()
@@ -10221,6 +10260,11 @@ class HeadlessBridgeApp(legacy.BridgeApp):
         return super().nav_log(text)
 
     def _native_command_log(self, text):
+        text = str(text)
+        if text.startswith("FAIL ") and "foreground" in text:
+            prog = self._qml_foreground_program()
+            if prog:
+                text += f" | in front: {prog}"
         self._qml_command_file_log("CMD", text)
         return super()._native_command_log(text)
 
@@ -10317,9 +10361,41 @@ class HeadlessBridgeApp(legacy.BridgeApp):
     # 2.0.8 (Cearlan's support file): 22 of 35 docking runs stopped with "External panel did
     # not become active" although the panel was open. On his PC the Bridge read Status.json
     # 1.7 to 2.9 s late and this step waited 1.2 s. Wait up to 3.5 s, then look once more.
-    _QML_DOCK_PANEL_WAIT_S = 3.5
+    # 2.0.9 (Cearlan, 2026-11-29 to 12-01): later in long sessions his Status.json came 4 to
+    # 6 s late, so 3.5 s was not enough. Wait up to 8 s (only ever used when the file is late).
+    _QML_DOCK_PANEL_WAIT_S = 8.0
 
+    # 2.0.9: a dock that stops after opening the left panel (Elite lost focus, CANCEL, no reply)
+    # used to leave the panel open, and the next DOCK press was refused ("requires normal
+    # cockpit view ... GuiFocus=2"). Close it again when Elite still has the focus.
     def _request_docking_tab_sweep(self, binds, start_revision, max_tabs=5):
+        try:
+            return self._qml_docking_tab_sweep(binds, start_revision, max_tabs)
+        except legacy.NativeCommandCancelled:
+            self._qml_close_left_panel("cancelled")
+            raise
+        except Exception:
+            self._qml_close_left_panel("stopped")
+            raise
+
+    def _qml_close_left_panel(self, why):
+        s = self.state_data
+        try:
+            if not self.key_sender.elite_foreground():
+                return
+            back = self._native_binding("UI_Back")
+            deadline = time.monotonic() + 2.0          # Status.json can lag; no cancel guard here
+            while time.monotonic() < deadline and int((s.status or {}).get("GuiFocus", 0) or 0) != 2:
+                time.sleep(0.05)
+            if int((s.status or {}).get("GuiFocus", 0) or 0) != 2:
+                return
+            self._qml_wait_modifiers_up(0.4)
+            self.key_sender.send_binding(back)
+            self._native_command_log(f"Docking | left panel closed after the run {why}")
+        except Exception:
+            pass
+
+    def _qml_docking_tab_sweep(self, binds, start_revision, max_tabs=5):
         s = self.state_data
         docking_events = {"DockingRequested", "DockingGranted", "DockingDenied", "DockingCancelled"}
 
@@ -10372,13 +10448,187 @@ class HeadlessBridgeApp(legacy.BridgeApp):
             return done(int(max_tabs), late=True)
         return None
 
+    # ---- 2.0.9: back out to the cockpit before Auto Launch / docking -----------
+    # Cearlan's files: Auto Launch refused with GuiFocus 7 (a map open), docking refused with
+    # GuiFocus 2 (the left panel left open). These commands now press UI Back first (up to 3
+    # times, waiting for Elite to confirm each one) and carry on once Elite is back in the
+    # cockpit view. Only while Elite has the focus; any other refusal is unchanged.
+    _QML_BACKOUT_COMMANDS = {"Auto Launch", "Docking Protocol", "Request Docking"}
+    _QML_GUI_NAMES = {1: "the right panel", 2: "the left panel", 3: "the comms panel", 4: "the role panel",
+                      5: "station services", 6: "the galaxy map", 7: "the system map", 8: "the orrery",
+                      9: "the FSS", 10: "the surface scanner", 11: "the codex"}
+
+    def _qml_back_out_to_cockpit(self, command_name, max_backs=3):
+        s = self.state_data
+
+        def gui():
+            return int((s.status or {}).get("GuiFocus", 0) or 0)
+
+        g = gui()
+        if g == 0:
+            return True
+        if g not in self._QML_GUI_NAMES:
+            return False
+        try:
+            back = self._native_binding("UI_Back")
+        except Exception:
+            return False
+        self._native_command_log(f"{command_name} | backing out of {self._QML_GUI_NAMES[g]} first (GuiFocus {g})")
+        for _ in range(int(max_backs)):
+            self._native_tap(back, 0.12)
+            if self._wait_for(lambda: gui() == 0, self._QML_DOCK_PANEL_WAIT_S, 0.05):
+                self._native_command_log(f"{command_name} | back in the cockpit view")
+                time.sleep(0.25)
+                return True
+        return gui() == 0
+
+    def _native_prepare_cockpit(self, command_name):
+        try:
+            return super()._native_prepare_cockpit(command_name)
+        except RuntimeError as exc:
+            if (str(command_name) not in self._QML_BACKOUT_COMMANDS
+                    or "requires normal cockpit view" not in str(exc)
+                    or not self.key_sender.elite_foreground()):
+                raise
+            if not self._qml_back_out_to_cockpit(str(command_name)):
+                raise
+            return self.key_sender.last_window_title or "Elite - Dangerous"
+
+    # ---- 2.0.9: Auto Launch waits up to 120 s for Elite to confirm the undock -----------
+    # Cearlan's files: Elite wrote Undocked 41 to 84 s after Launch was selected (a slow pad
+    # lift), and .95 gave up at 35 s although the ship launched fine. Same routine as .95,
+    # longer wait. Nothing is retried, so a long wait only delays the FAIL line.
+    _QML_LAUNCH_CONFIRM_S = 120.0
+
+    # ---- 2.0.9: game events still count as live when the PC clock is off -----------------
+    # WrightPC #22: his PC clock ran about 12 s behind the game's journal timestamps, so the
+    # engine's -5 s..+30 s freshness window threw out every live row (auto Refuel/Repair/Rearm
+    # never started after docking). The window is now 2 minutes either side. The engine's other
+    # guard is unchanged: rows written before this Bridge started never count.
+    _QML_LIVE_EVENT_WINDOW_S = 120.0
+
+    def _journal_event_is_live_for_side_effects(self, event):
+        import datetime as _dt
+        ts = legacy.parse_ts((event or {}).get("timestamp"))
+        if ts is None:
+            return False
+        try:
+            if ts.tzinfo is None:
+                ts = ts.replace(tzinfo=_dt.timezone.utc)
+            else:
+                ts = ts.astimezone(_dt.timezone.utc)
+            if ts < self.live_side_effect_cutoff_utc:
+                return False
+            age = (_dt.datetime.now(_dt.timezone.utc) - ts).total_seconds()
+            w = self._QML_LIVE_EVENT_WINDOW_S
+            return -w <= age <= w
+        except Exception:
+            return False
+
+    def _auto_launch_worker(self):
+        s = self.state_data
+        if not s.flag("Docked"):
+            raise RuntimeError("Auto Launch requires the ship to be docked.")
+        if self.station_automation_busy:
+            raise RuntimeError("station maintenance is still using the station menu.")
+
+        up = self._native_binding("UI_Up")
+        down = self._native_binding("UI_Down")
+        select = self._native_binding("UI_Select")
+        self._native_prepare_cockpit("Auto Launch")
+
+        start_undocked = float(getattr(s, "last_undocked_mono", 0.0) or 0.0)
+        self._station_safety_pips_arm("AUTO_LAUNCH", "Auto Launch command pressed")
+        self._dynamic_pips_apply_now("STATION_SAFETY", "Auto Launch command pressed")
+        self.native_command_status = "Auto Launch: anchoring docked station menu..."
+        for _ in range(8):
+            self._native_tap(up, 0.045)
+        self._native_tap(down, 0.07)
+        self._native_tap(down, 0.07)
+        self._native_command_log("Auto Launch | station menu anchor TOP -> Down x2 -> Select")
+        self._native_tap(select, 0.12)
+        self.native_command_status = "Auto Launch: selection sent • waiting for Elite to confirm undock..."
+
+        if self._wait_for(
+            lambda: (not s.flag("Docked")) or float(getattr(s, "last_undocked_mono", 0.0) or 0.0) > start_undocked,
+            self._QML_LAUNCH_CONFIRM_S, 0.10
+        ):
+            self.native_command_status = "Auto Launch: CONFIRMED • ship undocked / launch sequence active."
+            self._native_command_log("SUCCESS Auto Launch | Undocked telemetry confirmed")
+            if bool(self.session_rules.get("clear_and_jump_after_auto_launch", False)):
+                self._native_command_log("SESSION RULE | Auto Launch complete -> Clear Station + FSD queued")
+                self.after(650, self._session_rule_clear_and_jump_after_launch)
+            return
+        self._station_safety_pips_release("Auto Launch failed: no Undocked confirmation")
+        raise RuntimeError("no Undocked confirmation after Auto Launch selection; no retry was sent.")
+
+    # ---- 2.0.9: Target Power Plant without a "previous subsystem" key -------------------
+    # WrightPC's file: 0 of 11 because Cycle Previous Subsystem has no keyboard key in his
+    # profile. Cycling the other way reaches the Power Plant just the same.
+    def _native_binding(self, action):
+        try:
+            return super()._native_binding(action)
+        except RuntimeError:
+            if action != "CyclePreviousSubsystem":
+                raise
+            binding = super()._native_binding("CycleNextSubsystem")
+            if not self.__dict__.get("_qml_subsys_fallback_said"):
+                self._qml_subsys_fallback_said = True
+                self._native_command_log("Subsystems | no key for Cycle Previous Subsystem; using Cycle Next Subsystem")
+            return binding
+
+    # ---- 2.0.9: say which program took the focus ----------------------------------------
+    # Cearlan's files: 11 runs stopped with "Elite is not the foreground window" and the log
+    # never said what was in front. Add the program's file name (not the window title, which
+    # can hold private text such as a browser tab).
+    @staticmethod
+    def _qml_foreground_program():
+        if sys.platform != "win32":
+            return ""
+        try:
+            user32 = ctypes.windll.user32
+            kernel32 = ctypes.windll.kernel32
+            hwnd = user32.GetForegroundWindow()
+            if not hwnd:
+                return "no window (desktop or lock screen)"
+            pid = wintypes.DWORD(0)
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            h = kernel32.OpenProcess(0x1000, False, pid.value)   # PROCESS_QUERY_LIMITED_INFORMATION
+            if not h:
+                return f"pid {pid.value}"
+            try:
+                buf = ctypes.create_unicode_buffer(520)
+                size = wintypes.DWORD(520)
+                if kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
+                    return os.path.basename(buf.value) or f"pid {pid.value}"
+            finally:
+                kernel32.CloseHandle(h)
+            return f"pid {pid.value}"
+        except Exception:
+            return ""
+
     def poll_status(self):
         now = time.monotonic()
         last = self.__dict__.get("_qml_poll_mono")
         self._qml_poll_mono = now
         if last is not None and self.__dict__.get("_qml_diag_on"):
             self._qml_diag_poll_gap = max(float(self.__dict__.get("_qml_diag_poll_gap", 0.0)), now - last)
-        return super().poll_status()
+        result = super().poll_status()
+        # 2.0.9: Elite rewrites Status.json many times a second, so a read can catch it half
+        # written. .95 then marked the status file lost until the next good read. Keep it
+        # connected for up to 5 s while the next reads retry; longer than that still counts.
+        st = self.state_data
+        if st.status_connected:
+            self._qml_status_bad_since = None
+        else:
+            bad = self.__dict__.get("_qml_status_bad_since") or now
+            self._qml_status_bad_since = bad
+            try:
+                if legacy.STATUS_FILE.exists() and now - bad < 5.0:
+                    st.status_connected = True
+            except Exception:
+                pass
+        return result
 
     # 2026-10-25: a Stream Deck / keyboard shortcut can still be holding Ctrl, Alt or Shift when
     # the Bridge starts pressing Elite keys. Elite (and Windows) would then see a different combo:
@@ -12521,7 +12771,31 @@ def _qml_profile_devices(app):
                 dev = str(el.get("Device") or "").strip().upper()
                 if el.get("Key") and len(dev) == 8 and all(c in "0123456789ABCDEF" for c in dev):
                     counts[dev] = counts.get(dev, 0) + 1
-        # 1) live: the controllers the Bridge sees now (only when every one gives a USB id)
+        # 2.0.9 (Xariss00: an Xbox pad over Bluetooth was reported missing while connected): the
+        # controller IDs Windows gives the Bridge don't always match the ones Elite writes in the
+        # profile. Elite's own BindingLoadingErrors.log, written when Elite starts, is the judge:
+        # when it is from this Elite session it alone decides. The Bridge's live check only fills
+        # in before Elite has written a fresh log, and then it never lights Master Caution or speaks.
+        log_missing, log_fresh = [], False
+        log = folder / "BindingLoadingErrors.log"
+        if log.exists():
+            try:
+                jdir = Path(getattr(legacy, "JOURNAL_DIR", ""))
+                journals = sorted(jdir.glob("Journal.*.log"), key=lambda q: q.stat().st_mtime) if jdir else []
+                if journals:
+                    started = journals[-1].stat().st_ctime
+                    log_fresh = log.stat().st_mtime >= started - 120
+            except Exception:
+                log_fresh = False
+            if preset:
+                on = False
+                for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+                    if "errors when loading preset file" in line:
+                        on = line.split(":", 1)[-1].strip().startswith(preset + ".")
+                    elif on and "Failed to find GUID for device:" in line:
+                        dev = line.split(":", 1)[-1].strip().upper()
+                        if dev and dev not in log_missing:
+                            log_missing.append(dev)
         live = None
         try:
             if getattr(legacy, "PYGAME_AVAILABLE", False) and getattr(app, "controller_manager", None) is not None:
@@ -12530,27 +12804,22 @@ def _qml_profile_devices(app):
                     live = set(ids)
         except Exception:
             live = None
-        if live is not None:
+        if log_fresh:
+            missing = log_missing
+            out["source"] = "Elite's binding log"
+            out["confirmed"] = True
+        elif live is not None:
             missing = [d for d in counts if d not in live]
             out["source"] = "connected controllers"
+            out["confirmed"] = False
         else:
-            # 2) Elite's own log for this profile from its last start
-            missing = []
-            log = folder / "BindingLoadingErrors.log"
-            if preset and log.exists():
-                on = False
-                for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
-                    if "errors when loading preset file" in line:
-                        on = line.split(":", 1)[-1].strip().startswith(preset + ".")
-                    elif on and "Failed to find GUID for device:" in line:
-                        dev = line.split(":", 1)[-1].strip().upper()
-                        if dev and dev not in missing:
-                            missing.append(dev)
+            missing = log_missing
             out["source"] = "Elite's binding log"
+            out["confirmed"] = False
         out["missing"] = sorted(({"id": d, "maker": _USB_VENDORS.get(d[:4], "CONTROLLER"), "count": int(counts.get(d, 0))}
                                  for d in missing), key=lambda r: -r["count"])
         # a device with only a few keys (an old mouse, a spare pedal) is listed but doesn't warn
-        out["major"] = any(r["count"] >= _PROFILE_MAJOR_KEYS for r in out["missing"])
+        out["major"] = bool(out.get("confirmed")) and any(r["count"] >= _PROFILE_MAJOR_KEYS for r in out["missing"])
     except Exception:
         pass
     app._qml_profile_dev_cache = (now, out)
@@ -14440,7 +14709,7 @@ class BridgeHost:
 
                 if self.path == "/command":
                     command = str(data.get("command") or "").strip().lower()
-                    allowed = {"dock", "launch", "clear", "cancel", "nav_plot", "nav_memory_plot", "nav_memory_set", "nav_memory_capture", "combat_mode", "combat_enter", "combat_leave", "combat_threat", "combat_powerplant", "combat_best_target", "combat_egress", "combat_toggle_pips", "combat_toggle_subsystem", "combat_res_low", "combat_res_std", "combat_res_high", "combat_res_haz", "combat_res_all", "combat_res_plot", "combat_res_plot_index", "combat_fighter_1", "combat_fighter_2", "combat_fighter_recall", "combat_wing_target_1", "combat_wing_target_2", "combat_wing_target_3", "combat_navlock_1", "combat_navlock_2", "combat_navlock_3", "combat_firegroup_next", "trade_buy", "trade_sell", "trade_start", "trade_pause", "trade_config", "trade_route_search", "trade_route_use_index", "trade_best_search", "trade_best_use_index", "trade_learn_recent", "trade_trip_reset", "colonization_project_use_index", "colonization_find_supply", "colonization_supply_search", "save_data", "journal", "diagnostic", "cmdr_refresh", "mic_test", "hearing_test", "mic_hearing_check", "voice_test", "wizard_ptt_test", "ptt_map", "voice_toggle_input_mode", "voice_cycle_level", "voice_cycle_attention", "voice_set_attention", "ai_cycle_tool_mode", "ai_toggle_smart_auto", "ai_toggle_launch_rule", "ai_approve", "ai_reject", "clear_rules", "ai_usage_reset", "audio_rescan", "setup_preflight", "setup_binds", "setup_api_key_set", "setup_api_key_verify", "setup_setting", "achievement_note", "station_refuel", "station_repair", "station_rearm", "control_bind", "control_bind_row", "control_clear", "control_clear_row", "control_cancel", "control_copy_hotkey", "control_set_hotkey", "control_clear_hotkey", "control_restore_hotkeys", "control_keyboard_capture_begin", "control_keyboard_capture_end", "control_conflict_ack", "ui_cue", "wizard_open", "wizard_close", "wizard_music_start", "wizard_music_stop", "wizard_runtime_gate", "wizard_narrate", "wizard_narrate_page_1", "wizard_narrate_page_2", "wizard_narrate_page_3", "wizard_narrate_page_4", "wizard_narrate_page_5", "wizard_narrate_page_6", "wizard_narrate_page_7", "page_help_start", "page_help_stop", "orientation_intro", "orientation_stopped", "orientation_complete", "ui_context", "sfx_select", "sfx_set_enabled", "sfx_import_path", "sfx_test", "sfx_reset", "audio_set_level", "audio_set_device", "voice_set_tuning",
+                    allowed = {"dock", "launch", "clear", "cancel", "nav_plot", "nav_memory_plot", "nav_memory_set", "nav_memory_capture", "combat_mode", "combat_enter", "combat_leave", "combat_threat", "combat_powerplant", "combat_best_target", "combat_egress", "combat_toggle_pips", "combat_toggle_subsystem", "combat_res_low", "combat_res_std", "combat_res_high", "combat_res_haz", "combat_res_all", "combat_res_plot", "combat_res_plot_index", "combat_fighter_1", "combat_fighter_2", "combat_fighter_recall", "combat_wing_target_1", "combat_wing_target_2", "combat_wing_target_3", "combat_navlock_1", "combat_navlock_2", "combat_navlock_3", "combat_firegroup_next", "trade_buy", "trade_sell", "trade_start", "trade_pause", "trade_config", "trade_route_search", "trade_route_use_index", "trade_best_search", "trade_best_use_index", "trade_learn_recent", "trade_trip_reset", "colonization_project_use_index", "colonization_find_supply", "colonization_supply_search", "save_data", "journal", "diagnostic", "cmdr_refresh", "mic_test", "hearing_test", "mic_hearing_check", "voice_test", "wizard_ptt_test", "ptt_map", "voice_toggle_input_mode", "voice_cycle_level", "voice_cycle_attention", "voice_set_attention", "ai_cycle_tool_mode", "ai_toggle_smart_auto", "ai_toggle_launch_rule", "ai_approve", "ai_reject", "clear_rules", "ai_usage_reset", "audio_rescan", "setup_preflight", "setup_binds", "setup_api_key_set", "setup_api_key_verify", "setup_setting", "achievement_note", "station_refuel", "station_repair", "station_rearm", "deck_boost", "control_bind", "control_bind_row", "control_clear", "control_clear_row", "control_cancel", "control_copy_hotkey", "control_set_hotkey", "control_clear_hotkey", "control_restore_hotkeys", "control_keyboard_capture_begin", "control_keyboard_capture_end", "control_conflict_ack", "ui_cue", "wizard_open", "wizard_close", "wizard_music_start", "wizard_music_stop", "wizard_runtime_gate", "wizard_narrate", "wizard_narrate_page_1", "wizard_narrate_page_2", "wizard_narrate_page_3", "wizard_narrate_page_4", "wizard_narrate_page_5", "wizard_narrate_page_6", "wizard_narrate_page_7", "page_help_start", "page_help_stop", "orientation_intro", "orientation_stopped", "orientation_complete", "ui_context", "sfx_select", "sfx_set_enabled", "sfx_import_path", "sfx_test", "sfx_reset", "audio_set_level", "audio_set_device", "voice_set_tuning",
                                "mining_fg_a", "mining_fg_b", "mining_fg_c", "mining_fg_d", "mining_fg_e", "mining_reset", "mining_collector", "mining_plot_ring",
                                "debrief_say_this", "debrief_say_last"}
                     if command not in allowed:
@@ -15571,6 +15840,18 @@ class BridgeHost:
                 elif command in {"station_refuel", "station_repair", "station_rearm"}:
                     service = command.split("_", 1)[1]
                     self.app.after(0, lambda s=service: self.app._run_single_station_service_now(s))
+                elif command == "deck_boost":
+                    # 2.0.9: Flight Deck BOOST // SCO key. One Elite key (UseBoostJuice): boost in
+                    # normal space, Supercruise Overcharge in supercruise with an SCO drive.
+                    app = self.app
+                    action = "supercruise_overcharge" if app.state_data.flag("Supercruise") else "boost"
+
+                    def _deck_boost(a=action):
+                        result = app._copilot_perform_cockpit_action_tool({"action": a})
+                        if not result.get("ok"):
+                            app._native_command_log(f"FAIL Deck {a.replace('_', ' ')} | {result.get('error', '?')}")
+
+                    threading.Thread(target=_deck_boost, daemon=True, name="EliteBridge-DeckBoost").start()
                 elif command == "achievement_note":
                     if _ACH is not None:
                         _ACH.note(item.get("key"))
