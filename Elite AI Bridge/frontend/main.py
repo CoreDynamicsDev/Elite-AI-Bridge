@@ -52,7 +52,7 @@ def _runtime_guard() -> None:
 
 _runtime_guard()
 
-from PySide6.QtCore import QObject, Property, QSettings, QTimer, QUrl, Signal, Slot, Qt, QEvent
+from PySide6.QtCore import QObject, Property, QSettings, QTimer, QUrl, Signal, Slot, Qt, QEvent, QLoggingCategory
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QWindow, QIcon
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtWidgets import QApplication
@@ -118,7 +118,7 @@ LIVE_COMMANDS = {
     "trade_route_search", "trade_route_use_index", "trade_best_search", "trade_best_use_index", "trade_learn_recent",
     "station_refuel", "station_repair", "station_rearm",
 }
-APP_VERSION = "2.0.9"
+APP_VERSION = "2.1.0"
 # 2.0.1 update notice: the Bridge only asks GitHub which release is newest and shows it.
 # It never downloads or runs anything; DOWNLOAD opens the release page in the browser.
 UPDATE_API_URL = "https://api.github.com/repos/CoreDynamicsDev/Elite-AI-Bridge-Download/releases/latest"
@@ -253,6 +253,11 @@ def _claim_single_instance() -> bool:
         return True
     except Exception:
         return True
+
+
+def _is_lab_build() -> bool:
+    """RUN_LAB.bat sets EAB_CHANNEL=LAB: the developer's test copy, never an installer."""
+    return str(os.environ.get("EAB_CHANNEL", "")).strip().upper() == "LAB"
 
 
 class BackendProcess:
@@ -440,6 +445,10 @@ class BackendProcess:
                 self._log_handle = None
 
 
+# 2.1: the vendored QR generator (qml/skin/qrcode.js) declares helpers after first use, which is fine
+# JavaScript but makes Qt print one "used before declaration" line per helper. Keep the log clean.
+QLoggingCategory.setFilterRules("qt.qml.usedbeforedeclared=false")
+
 class BridgeViewModel(QObject):
     stateChanged = Signal()
     pulseChanged = Signal()
@@ -454,6 +463,8 @@ class BridgeViewModel(QObject):
     updateChanged = Signal()
     updateResultArrived = Signal(object)
     bootSplashChanged = Signal()   # LAB: wizard voice waits for the boot splash
+    anyScreenChanged = Signal()    # 2.1 ANY SCREEN: status from the backend's /anyscreen
+    anyScreenArrived = Signal(object)
 
     def __init__(self, backend: BackendProcess):
         super().__init__()
@@ -531,6 +542,10 @@ class BridgeViewModel(QObject):
         self._update_error = False
         self._update_retry_after = 0.0
         self.updateResultArrived.connect(self._apply_update_result)
+        # ANY SCREEN (Setup > Display): status is fetched only while its panel is open
+        self._any_screen: dict[str, Any] = {}
+        self._any_busy = False
+        self.anyScreenArrived.connect(self._apply_any_screen)
         self.update_timer = QTimer(self)
         self.update_timer.timeout.connect(lambda: self._maybe_check_updates(False))
         self.update_timer.start(UPDATE_CHECK_EVERY_S * 1000)
@@ -1242,7 +1257,7 @@ class BridgeViewModel(QObject):
     # so the update check keeps comparing the real version number.
     @Property(bool, constant=True)
     def labBuild(self) -> bool:
-        return str(os.environ.get("EAB_CHANNEL", "")).strip().upper() == "LAB"
+        return _is_lab_build()
 
     # Wizard voice timing (LAB, 2026-10-24): the first-run wizard used to start
     # talking while the boot splash was still playing. QML waits for this.
@@ -1259,6 +1274,10 @@ class BridgeViewModel(QObject):
 
     @Property(bool, notify=updateChanged)
     def updateCheckEnabled(self) -> bool:
+        # v102: the Lab never checks GitHub (it is a test copy; its version says nothing about
+        # releases). The saved setting is shared with the normal Bridge, so it is left alone.
+        if _is_lab_build():
+            return False
         value = self._settings.value("updates/check_enabled", True)
         if isinstance(value, bool):
             return value
@@ -1266,6 +1285,9 @@ class BridgeViewModel(QObject):
 
     @Slot(bool)
     def setUpdateCheckEnabled(self, enabled: bool) -> None:
+        if _is_lab_build():
+            self.updateChanged.emit()   # the switch goes back to OFF; the shared setting is not touched
+            return
         self._settings.setValue("updates/check_enabled", 1 if bool(enabled) else 0)
         self._settings.sync()
         self.updateChanged.emit()
@@ -1289,6 +1311,8 @@ class BridgeViewModel(QObject):
 
     @Property(str, notify=updateChanged)
     def updateStatusText(self) -> str:
+        if _is_lab_build():
+            return "LAB // UPDATE CHECKS ARE OFF"
         if not self.updateCheckEnabled:
             return "UPDATE CHECKS ARE OFF"
         if self._update_checking:
@@ -1325,7 +1349,7 @@ class BridgeViewModel(QObject):
         return "\n".join(lines).strip()[:6000]
 
     def _maybe_check_updates(self, force: bool) -> None:
-        if self._shutting_down or self._update_checking:
+        if self._shutting_down or self._update_checking or _is_lab_build():
             return
         if not force:
             if not self.updateCheckEnabled:
@@ -1365,6 +1389,48 @@ class BridgeViewModel(QObject):
             # offline or GitHub busy: quietly try again in an hour
             QTimer.singleShot(3600 * 1000, lambda: self._maybe_check_updates(False))
         self.updateChanged.emit()
+
+    # ---- ANY SCREEN (2.1): command deck on a tablet, laptop or phone on the home network ----
+    @Property("QVariantMap", notify=anyScreenChanged)
+    def anyScreen(self) -> dict:
+        return dict(self._any_screen)
+
+    def _any_screen_request(self, action: str, dev_id: str = "") -> None:
+        if self._shutting_down:
+            return
+        if action == "status" and self._any_busy:
+            return
+        self._any_busy = True
+
+        def work():
+            if action == "status":
+                return self.backend.request("/anyscreen", timeout=2.0)
+            return self.backend.request("/anyscreen", method="POST", payload={"action": action, "id": dev_id}, timeout=4.0)
+
+        future = self._suggest_executor.submit(work)
+        future.add_done_callback(lambda fut: self.anyScreenArrived.emit(
+            fut.result() if not fut.exception() else {"ok": False, "error": "THE BRIDGE DID NOT ANSWER"}))
+
+    @Slot(object)
+    def _apply_any_screen(self, result: object) -> None:
+        self._any_busy = False
+        if isinstance(result, dict):
+            self._any_screen = result
+            self.anyScreenChanged.emit()
+
+    @Slot()
+    def anyScreenRefresh(self) -> None:
+        self._any_screen_request("status")
+
+    @Slot(str)
+    def anyScreenAction(self, action: str) -> None:
+        if action in ("enable", "disable", "new_code", "forget_all"):
+            self._any_screen_request(action)
+
+    @Slot(str)
+    def anyScreenForget(self, dev_id: str) -> None:
+        if dev_id:
+            self._any_screen_request("forget", str(dev_id))
 
     @Slot()
     def checkForUpdatesNow(self) -> None:
@@ -1740,7 +1806,7 @@ class BridgeViewModel(QObject):
     @Slot(int)
     def startPageHelp(self, page: int) -> None:
         try:
-            page = max(0, min(16, int(page)))
+            page = max(0, min(17, int(page)))
         except Exception:
             page = 0
         self._executor.submit(self._send_command_worker, "page_help_start", {"page": page})
@@ -1748,7 +1814,7 @@ class BridgeViewModel(QObject):
     @Slot(int, int)
     def startPageHelpFromStep(self, page: int, start_step: int) -> None:
         try:
-            page = max(0, min(16, int(page)))
+            page = max(0, min(17, int(page)))
             start_step = max(0, int(start_step))
         except Exception:
             page, start_step = 0, 0
@@ -1757,7 +1823,7 @@ class BridgeViewModel(QObject):
     @Slot(int, int, int)
     def startPageHelpSegment(self, page: int, start_step: int, end_step: int) -> None:
         try:
-            page = max(0, min(16, int(page)))
+            page = max(0, min(17, int(page)))
             start_step = max(0, int(start_step))
             end_step = max(start_step, int(end_step))
         except Exception:
@@ -1797,7 +1863,7 @@ class BridgeViewModel(QObject):
     @Slot(int, str)
     def setUiContext(self, page: int, workspace: str) -> None:
         try:
-            page = max(0, min(16, int(page)))
+            page = max(0, min(17, int(page)))
         except Exception:
             page = 0
         workspace = str(workspace or "main").strip().lower()[:80]
@@ -3404,6 +3470,9 @@ class BridgeViewModel(QObject):
 
     @Property(bool, notify=stateChanged)
     def setupPatchVoice(self): return bool(self._get("setupPatchVoice", True))
+
+    @Property(bool, notify=stateChanged)
+    def setupDockBoost(self): return bool(self._get("setupDockBoost", True))
 
     @Slot(str)
     def noteAchievement(self, key: str) -> None:

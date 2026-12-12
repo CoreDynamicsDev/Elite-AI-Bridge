@@ -105,8 +105,10 @@ Item {
     Section {
         id: dockPlate
         x: 0; y: 0; width: au.colW; height: au.bodyH * 0.43      // 2.0.8: shorter, so CALLOUTS has room for PATCH EARNED
-        title: "AFTER YOU DOCK"
-        blurb: "Station services the Bridge buys for you as soon as you land, when the station has them."
+        title: "DOCKING"
+        blurb: "How the Dock key flies in, and the station services the Bridge buys for you when you land."
+        SettingRow { name: "DOCK KEY BOOSTS IN"; line: "Boosts toward the station and cuts the throttle, then asks. Off: it only asks for docking."
+                     on: bridge.setupDockBoost; onFlipped: (v) => bridge.setSetupBool("dock_boost", v) }
         SettingRow { name: "AUTO REFUEL"; line: "Fills the tank."; on: bridge.setupAutoRefuel; onFlipped: (v) => bridge.setSetupBool("auto_refuel", v) }
         SettingRow { name: "AUTO REPAIR"; line: "Repairs the hull and modules."; on: bridge.setupAutoRepair; onFlipped: (v) => bridge.setSetupBool("auto_repair", v) }
         SettingRow { name: "AUTO REARM"; line: "Refills ammo and limpets the station sells."; on: bridge.setupAutoRearm; onFlipped: (v) => bridge.setSetupBool("auto_rearm", v) }

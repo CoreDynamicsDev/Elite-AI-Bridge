@@ -1,5 +1,53 @@
 # Changelog
 
+## 2.1.0 - 2026-12-12
+
+### New
+- ANY SCREEN (new Setup tab): the command deck on a tablet, phone, laptop or second PC on your
+  home network, in its web browser. Pair once with a 6-digit code or QR code (the code changes
+  every 5 minutes and after each pairing; 5 wrong codes block a device for 10 minutes). Five
+  layouts (SIMPLE, SPLIT, COMMAND, GRID, FULL DECK) in landscape and portrait, EDIT LAYOUT, and
+  screen effects FULL, LOW or OFF, saved on the PC for each device. Off until turned on; devices
+  can only press flight, navigation and combat keys. Presses show in commands.log as NET REMOTE
+  KEY. QR codes are drawn with qrcode-generator 1.4.4 (MIT, in THIRD_PARTY_NOTICES.md).
+- Colony NEXT RUN: the kind of place (SURFACE PORT, ORBITAL SITE, FLEET CARRIER and so on), the
+  body it's on, latitude and longitude for surface places, and the distance from the star. The
+  body comes from the journal, or from EDSM's station list (first 8 systems, once per session).
+  WHERE TO BUY marks SURFACE and CARRIER stations.
+- Colony last load: when the last load of an item is smaller than the hold, NEXT RUN shows
+  LAST LOAD // NOT A FULL HOLD, BUY n T AT the station, n OF m T aboard and any EXTRA, and the
+  ship voice says how much to buy when you dock at a WHERE TO BUY station.
+- Colony delivery callouts: the item delivered first (loads left, last short load or done),
+  then the whole site, using the same count as the LOADS line. On Talkative, a pace line on the
+  first delivery with enough data, then every 5th delivery or once an hour.
+- Stop and Search (game 4.5): a cargo or crime scan with stolen goods aboard is a warning on
+  every voice level; a passed police scan is called out. Both go in the event log.
+- Setup > Automation > DOCKING: DOCK KEY BOOSTS IN. Off makes the Dock key only request docking
+  (no boost, no throttle change).
+- Colony deck: CLEAR + JUMP key next to LAUNCH. Setup > Voice & AI: OPENAI BILLING key.
+- Support files start with a PC section: Windows, CPU, RAM, GPU, journal and Bridge drive type
+  (SSD or hard drive) with free space, screen size and scaling.
+
+### Fixed
+- Route plots could freeze every deck key until the plot ended (the Windows clipboard call ran
+  on the main loop). The clipboard step now runs on its own thread; past 3 s the plot stops with
+  ROUTE NOT PLOTTED and a clear message.
+- "Where are we headed?" was asked with a destination already picked in the Nav panel. It now
+  checks Status.json's Destination and waits 20 s after the undock.
+- Docking could cancel its own granted request when Elite's files arrived late; the sweep reads
+  replies straight from the journal and never presses Select again once Elite has answered.
+- Clear + Jump gave up too soon when the FSD charge, supercruise or landing gear showed late; it
+  now watches up to 10 s more before failing.
+- The deck-key queue always reschedules itself after an unexpected error.
+
+### Changed
+- Bigger tabs with readable text on Commander (ODD STATS, FLEET, DELIVERY, DEBRIEF), Flight Deck
+  (EVENT LOG, CARGO HOLD, LOADOUT) and Combat > Bounty Hunting.
+- Long construction site names wrap onto two lines.
+- commands.log: REQUEST lines say where a press came from (deck key, Any Screen, hotkey, HOTAS,
+  voice or AI), plus IGNORED, DEPARTURE HOLD, MAIN LOOP SLOW / STALLED and COMMAND QUEUE lines.
+- New keyboard sound in the startup animation.
+
 ## 2.0.9 - 2026-12-06
 
 ### New

@@ -25,17 +25,20 @@ Only download the installer from there.
 - **Trade:** route search with landing pad and space-station filters, a trade loop that
   plots each next leg, and a trip ledger.
 - **Navigation:** follows the route you are flying, with fuel stars and bookmarks.
-- **Colonization:** construction progress, what is left to haul, and where to buy it.
+- **Colonization:** construction progress, what is left to haul, where to buy it (with the kind of
+  place and which body it's on), last-load amounts, and loads, trips and pace called out by voice.
 - **Commander:** ranks, career totals, this session, and a few odd stats.
 - **Mining:** a verdict on every rock you prospect, your haul and where to sell it, ring
   hotspots near you, and surface mining in the Rhino with your raw materials.
 - **Engineering:** the engineered modules on your ship and in storage, your engineers,
   and your manufactured and encoded materials.
+- **Any Screen:** the command deck on a tablet, phone or second PC on your home network, in
+  its web browser. Pair once with a code or QR code; off until you turn it on.
 - **In-game overlay:** a small click-through panel over Elite (borderless or windowed mode).
 - **Ship voice:** spoken alerts and callouts, generated locally on your PC.
 - **Setup wizard and guided tours:** every page has a short spoken tour on its ? key.
 - **Screen colours and holidays:** ten screen colours, and seasonal decorations through
-  the year (on by default, follows the date, one switch to turn off).
+  the year (off by default, follows the date once turned on).
 
 ## AI Co-Pilot and OpenAI
 AI features are optional. Everything above works without an OpenAI API key.

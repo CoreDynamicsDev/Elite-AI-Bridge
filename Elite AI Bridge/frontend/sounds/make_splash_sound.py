@@ -3,7 +3,7 @@
 synced to every typed character on screen; the power-up is a thump, mains hum, CRT
 whine, relays and static. No pitch sweeps, pings or chimes.
 
-2026-10-28: the shipped sound is variant ABED (A plus a low bed built from the sting's own chord
+2026-12-06: keys are now key_heavy (sample H). 2026-10-28: the shipped sound is variant ABED (A plus a low bed built from the sting's own chord
 from 0.6 to 8.2 s, handing off into the sting).
 
 Timed to boot_splash.py's 15 s story. Writes:
@@ -69,6 +69,78 @@ def key_click(strength=1.0, space=False):
     return s * v
 
 
+# 2026-12-06: keyboard sample H ("F heavy", desk style,
+# weight 1.7): short broadband ticks and clacks with no pitched body (the old knock's sines read as
+# drums), a broad low thud for heavy keycaps, a quieter release. Same timing as key_click.
+from scipy.signal import iirpeak, lfilter
+_krng = np.random.default_rng(42)
+
+
+def _kb(ms_len, tau_ms, lo, hi, amp):
+    n = int(SR * ms_len / 1000)
+    t = t_of(n)
+    e = np.exp(-t / (tau_ms / 1000))
+    a = max(1, int(SR * 0.00015))
+    e[:a] *= np.linspace(0.3, 1, a)
+    return band(_krng.standard_normal(n), lo, hi) * e * amp
+
+
+def _kping(freq, q, tau_ms, amp, ms_len=25):
+    n = int(SR * ms_len / 1000)
+    x = np.zeros(n); x[0] = 1.0; x[1:40] = _krng.standard_normal(39) * 0.3
+    b, a = iirpeak(freq, q, fs=SR)
+    y = lfilter(b, a, x)
+    return y / (np.max(np.abs(y)) + 1e-9) * np.exp(-t_of(n) / (tau_ms / 1000)) * amp
+
+
+def _kadd(dst, src, at):
+    i = int(at * SR); j = min(len(dst), i + len(src)); dst[i:j] += src[:j - i]
+
+
+KEY_WEIGHT = 1.7
+KEY_GAIN = 1.0   # set below so the new key sits at the old key's level
+
+
+def key_heavy(strength=1.0, space=False):
+    n = int(SR * 0.2); out = np.zeros(n)
+    v = lambda x, r=0.15: x * (1 + _krng.uniform(-r, r))
+    W = KEY_WEIGHT
+    _kadd(out, _kb(3, 0.3, v(2500), 7500, 0.55), 0)                       # keycap / stem contact
+    _kadd(out, _kb(8, v(1.1), v(900), 6000, 1.0), v(0.0025, 0.4))         # bottom-out clack
+    _kadd(out, _kping(v(2100), 8, v(5), 0.22), 0.0025)                     # small plastic ring
+    _kadd(out, _kb(10, 2.2, 250, 1400, 0.4), 0.003)                        # plate knock (noise)
+    _kadd(out, _kb(30, v(7), 60, 420, 0.9 * W), 0.002)                     # heavy keycap thud
+    _kadd(out, _kping(v(170), 1.2, v(9), 0.55 * W, 45), 0.002)             # broad low knock
+    _kadd(out, _kb(14, 3.0, 400, 1100, 0.35 * W), 0.0025)
+    if space:                                                              # stabiliser rattle
+        _kadd(out, _kb(8, 1.2, v(1200), 5500, 0.8), v(0.007))
+        _kadd(out, _kb(40, v(10), 50, 350, 0.8 * W), 0.006)
+        _kadd(out, _kping(v(1900), 12, 9, 0.18, 40), 0.004)
+        _kadd(out, _kb(20, 5, 600, 3000, 0.12), 0.006)
+    r = v(0.085, 0.25)                                                     # release
+    _kadd(out, _kb(3, 0.3, v(3000), 8000, 0.45), r)
+    _kadd(out, _kb(6, 0.8, v(1600), 6000, 0.4), r + 0.002)
+    out = band(out, 45)
+    return out * strength * _krng.uniform(0.82, 1.08) * KEY_GAIN
+
+
+def _match_key_level():
+    """Scale the heavy key to the old key's loudness (RMS over the first 30 ms), so the intro mix holds."""
+    global KEY_GAIN, _krng
+    saved = rng.bit_generator.state
+    old = np.mean([np.sqrt(np.mean(key_click(1.0)[:int(0.03 * SR)] ** 2)) for _ in range(20)])
+    rng.bit_generator.state = saved          # the rest of the intro stays exactly as approved
+    KEY_GAIN = 1.0
+    probe = np.random.default_rng(1)
+    keep, _krng = _krng, probe
+    new = np.mean([np.sqrt(np.mean(key_heavy(1.0)[:int(0.03 * SR)] ** 2)) for _ in range(20)])
+    _krng = keep
+    KEY_GAIN = old / new * 0.85   # the heavier key carries more low end; keep the mix where it was
+
+
+_match_key_level()
+
+
 KEY_MIN_GAP = 0.058          # real typing pace: at most about 17 clicks a second
 
 
@@ -82,7 +154,7 @@ def type_line(buf, text, t0, cps, gain):
             continue
         last = at
         at += rng.uniform(-0.006, 0.006)
-        add(buf, max(0.0, at), key_click(1.0, space=(ch == " ")), gain)
+        add(buf, max(0.0, at), key_heavy(1.0, space=(ch == " ")), gain)
 
 
 def thump(dur=0.7, f_hi=95, f_lo=36):
@@ -284,7 +356,7 @@ def sting_bed(L, start=0.6, hand_off=8.2, lock=5.75, cut=2.7):
 
 # ------------------------------------------------------------------ the story
 TYPING = [  # (text, start, chars per second) from boot_splash.py
-    ("CORE DYNAMICS DEV  //  BRIDGE SYSTEMS  //  UNIT 2.0.5", 0.62, 70),
+    ("CORE DYNAMICS DEV  //  BRIDGE SYSTEMS  //  UNIT 2.0.3", 0.62, 70),
     ("COLD START SEQUENCE", 1.15, 50),
     ("SIGNAL  100%", 1.95, 40),
     ("TARGET LOCK // ORBITAL RELAY K-7", 5.75, 50),
@@ -370,5 +442,6 @@ if __name__ == "__main__":
     out = sys.argv[1] if len(sys.argv) > 1 else "."
     variant = (sys.argv[2] if len(sys.argv) > 2 else "ABED").upper()   # 2026-10-28: A + the sting bed is the shipped sound
     write(f"{out}/splash_boot.wav", boot(variant))
-    write(f"{out}/splash_off.wav", off(), 0.5)
+    if "--with-off" in sys.argv:
+        write(f"{out}/splash_off.wav", off(), 0.5)
     print("ok", variant)

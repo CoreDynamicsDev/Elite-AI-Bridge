@@ -534,18 +534,14 @@ Item {
         screwSize: 13 * cm.s
         readonly property var pool: bridge.commanderOddStats || []
         property int view: 0          // 2.0.2: 0 odd stats, 1 fleet (stored ships); 2026-10-25: 2 deliveries, 3 debrief
-        Dymo { id: oDymo; x: 26 * cm.s; y: 14 * cm.s; text: ["ODD STATS", "FLEET", "DELIVERIES", "DEBRIEF"][oddPlate.view] }
-        Caption { x: oDymo.x + oDymo.width + 20 * cm.s; anchors.verticalCenter: oDymo.verticalCenter
-                  width: oddSel.x - x - 12 * cm.s; elide: Text.ElideRight
-                  text: oddPlate.view === 3 ? ""
-                        : oddPlate.view === 2 ? (bridge.commanderDeliveriesWaiting > 0 ? bridge.commanderDeliveriesWaiting + " COMING" : "")
-                        : oddPlate.view === 1 ? (cm.fleet.length > 0 ? cm.fleet.length + " STORED" : "")
-                        : "" }
+        // v106 (Dec 12 testing: "these buttons are so small you cant read them"): the four tabs are the
+        // panel's header now, across the full width and taller; the label that repeated the lit tab,
+        // and its counts, moved into the tabs (FLEET 8, DELIVERY 2)
         SelectorRow {
             id: oddSel
-            anchors.right: parent.right; anchors.rightMargin: 24 * cm.s; y: 10 * cm.s
-            options: ["ODD STATS", "FLEET", "DELIVERY" + (bridge.commanderDeliveriesWaiting > 0 ? " " + bridge.commanderDeliveriesWaiting : ""), "DEBRIEF"]
-            buttonWidth: 100 * cm.s; buttonHeight: 32 * cm.s
+            x: 20 * cm.s; y: 5 * cm.s
+            options: ["ODD STATS", "FLEET" + (cm.fleet.length > 0 ? " " + cm.fleet.length : ""), "DELIVERY" + (bridge.commanderDeliveriesWaiting > 0 ? " " + bridge.commanderDeliveriesWaiting : ""), "DEBRIEF"]
+            buttonWidth: (oddPlate.width - 40 * cm.s - spacing * 3) / 4; buttonHeight: 42 * cm.s; textScale: 1.8
             currentIndex: oddPlate.view
             onPicked: (i) => oddPlate.view = i
         }

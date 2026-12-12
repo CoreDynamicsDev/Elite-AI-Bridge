@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1f201b">
+<title>Elite AI Bridge // Any Screen</title>
+<link rel="stylesheet" href="/deck.css">
+</head><body class="fx-on">
+
+<!-- ======================================================== PAIRING -->
+<div id="pairView" class="wrap hide">
+ <div class="plate pair">
+  <span class="scr s1"></span><span class="scr s2"></span><span class="scr s3"></span><span class="scr s4"></span>
+  <span class="dymo">PAIR THIS DEVICE</span>
+  <div class="title" style="text-align:center;margin:0 auto">ELITE AI BRIDGE<small style="margin:6px auto 0">ANY SCREEN</small></div>
+  <div class="crt">TYPE THE CODE SHOWN IN THE BRIDGE<br><span class="dim" style="font-size:17px">SETUP &gt; ANY SCREEN</span>
+   <div class="digits"><input id="code" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" aria-label="Pairing code"></div>
+   <div id="pairMsg" class="amber" style="min-height:24px;font-size:18px"></div>
+  </div>
+  <button class="key" id="pairBtn"><b>PAIR</b><small>THIS DEVICE STAYS PAIRED</small></button>
+  <div class="note">ONLY WORKS ON YOUR HOME NETWORK. FORGET THIS DEVICE ANY TIME IN THE BRIDGE.</div>
+  <div class="note amber">CHROME MAY ASK TO REACH DEVICES ON YOUR LOCAL NETWORK. TAP ALLOW.</div>
+ </div>
+</div>
+
+<!-- ======================================================== DECK -->
+<div id="deckView" class="wrap hide">
+ <div class="plate hdr" style="padding-top:10px">
+  <span class="scr s1"></span><span class="scr s2"></span><span class="scr s3"></span><span class="scr s4"></span>
+  <div class="title">ELITE AI BRIDGE<small id="devName">ANY SCREEN</small></div>
+  <div class="lamps"><div class="lamp" id="lmpLink"><i></i>LINK</div><div class="lamp" id="lmpElite"><i></i>ELITE</div></div>
+  <div class="crt status"><div id="stTop">CONNECTING...</div><div id="stBot">&nbsp;</div></div>
+  <div class="ledbox"><u>88:88</u><b id="clock">--:--</b></div>
+  <button class="small-btn" id="editBtn">EDIT<small>LAYOUT</small></button>
+ </div>
+
+ <div class="plate editbar hide" id="editBar" style="padding-top:8px">
+  <span class="banner">EDIT LAYOUT</span>
+  <div class="chips" id="chips"></div>
+  <span class="chip fx" id="fxChip">EFFECTS: FULL</span>
+  <button class="small-btn" id="undoBtn">UNDO</button>
+  <button class="small-btn" id="resetBtn">RESET</button>
+  <button class="small-btn go" id="doneBtn">DONE</button>
+ </div>
+
+ <div class="main" id="main"></div>
+
+ <div class="plate deck" id="deck">
+  <span class="dymo" id="deckLbl">ACTIONS</span>
+  <div class="banks" id="banks"></div>
+  <div class="cancelwrap"><button class="cancel" data-cmd="cancel"><b>CANCEL</b><small>STOP ALL AUTOMATION</small></button></div>
+ </div>
+</div>
+
+<div id="veil" class="veil hide"></div>
+<script src="/deck.js"></script>
+</body></html>

@@ -799,16 +799,17 @@ Item {
             id: sitesPanel
             x: hunting.leftW + cb.g; y: 0; width: hunting.width - x; height: hunting.height
             screwSize: 13 * cb.s
-            Dymo { id: sitesDymo; x: 26 * cb.s; y: 14 * cb.s; text: "NEAREST BOUNTY HUNTING SITES" }
+            // v106: shorter label (the view key already says BOUNTY HUNTING) so the range keys can be bigger
+            Dymo { id: sitesDymo; x: 26 * cb.s; y: 14 * cb.s; text: "NEAREST SITES" }
             // search row: how far to look, and how far the site may be from the arrival star
             Row {
-                anchors.right: parent.right; anchors.rightMargin: 26 * cb.s; y: 8 * cb.s
+                anchors.right: parent.right; anchors.rightMargin: 26 * cb.s; y: 5 * cb.s
                 spacing: 12 * cb.s
                 Text { anchors.verticalCenter: parent.verticalCenter; text: "SEARCH WITHIN"; color: Theme.plateText
                        font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(9, 14 * cb.s); font.letterSpacing: 2 * cb.s }
                 SelectorRow {
                     options: ["25 LY", "50 LY", "100 LY", "200 LY"]
-                    buttonWidth: 82 * cb.s; buttonHeight: 36 * cb.s
+                    buttonWidth: 104 * cb.s; buttonHeight: 42 * cb.s; textScale: 1.7
                     currentIndex: hunting.lyIdx
                     onPicked: (i) => hunting.lyIdx = i
                 }
@@ -817,7 +818,7 @@ Item {
                        font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(9, 14 * cb.s); font.letterSpacing: 2 * cb.s }
                 SelectorRow {
                     options: ["2.5K LS", "5K LS", "10K LS", "ANY"]
-                    buttonWidth: 82 * cb.s; buttonHeight: 36 * cb.s
+                    buttonWidth: 104 * cb.s; buttonHeight: 42 * cb.s; textScale: 1.7
                     currentIndex: hunting.lsIdx
                     onPicked: (i) => hunting.lsIdx = i
                 }

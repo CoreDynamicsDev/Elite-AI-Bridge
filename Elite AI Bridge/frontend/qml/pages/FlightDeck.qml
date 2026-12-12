@@ -372,11 +372,13 @@ Item {
         screwSize: 13 * deck.s
         // step 27: cargo and loadout live here now (moved from Commander), one click away from the log
         property int view: 0          // 0 event log, 1 cargo hold, 2 loadout
-        Dymo { x: 26 * deck.s; y: 14 * deck.s; text: ["EVENT LOG", "CARGO HOLD", "LOADOUT"][logPanel.view] }
+        // v106 (Dec 12 testing: "these buttons are so small you cant read them"): the tabs are the
+        // panel's header now, bigger; the label that repeated the lit tab is gone
         SelectorRow {
-            anchors.right: parent.right; anchors.rightMargin: 24 * deck.s; y: 10 * deck.s
-            options: ["EVENT LOG", "CARGO", "LOADOUT"]
-            buttonWidth: 118 * deck.s; buttonHeight: 32 * deck.s
+            id: logSel
+            x: 22 * deck.s; y: 5 * deck.s
+            options: ["EVENT LOG", "CARGO HOLD", "LOADOUT"]
+            buttonWidth: Math.min(250 * deck.s, (logPanel.width - 48 * deck.s - spacing * 2) / 3); buttonHeight: 42 * deck.s; textScale: 1.8
             currentIndex: logPanel.view
             onPicked: (i) => logPanel.view = i
         }

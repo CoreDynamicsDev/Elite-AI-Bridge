@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-rem Elite AI Bridge launcher (2.0.5). The Start Menu and desktop shortcuts run this
+rem Elite AI Bridge launcher (2.1.0). The Start Menu and desktop shortcuts run this
 rem minimized. Normal start: check the runtime files are there, start the Bridge, close.
 rem If the runtime is missing, reopen in a normal window and repair it.
 rem "START_HERE.bat repair" (the Repair shortcut) is the full check plus diagnostic mode.
@@ -28,7 +28,7 @@ if /i not "%~1"=="repair" (
 rem ---------------------------------------------------------------- repair / diagnostic
 set "EAB_REPAIR_RUN=1"
 echo ============================================
-echo      ELITE AI BRIDGE 2.0.5
+echo      ELITE AI BRIDGE 2.1.0
 echo ============================================
 echo.
 

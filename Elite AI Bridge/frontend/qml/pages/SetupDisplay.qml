@@ -281,6 +281,8 @@ Item {
     }
 
 
+    // ANY SCREEN (2.1) moved to its own Setup tab in v102 (pages/AnyScreenPanel.qml, page 17).
+
     // ---------------------------------------------------------------- IDENTIFY: a big number on every screen for 3 s
     property bool identifying: false
     Timer { id: idTimer; interval: 3000; onTriggered: dp.identifying = false }
@@ -327,7 +329,10 @@ Item {
         readonly property real cancelW: 270 * dp.s
         readonly property real divW: 40 * dp.s
         readonly property real keyGap: 14 * dp.s
-        readonly property real keyW: (width - 26 * dp.s - cancelW - 40 * dp.s - 44 * dp.s - divW * 2 - keyGap * 8) / 7
+        // key width follows how many keys there are (v100); ANY SCREEN left for its own tab in v102
+        readonly property real units: (screens <= 4 ? 0.85 * screens : 1.2) + 0.85 + 1.15 * 3
+        readonly property int items: (screens <= 4 ? screens : 1) + 1 + 3 + 2
+        readonly property real keyW: (width - 26 * dp.s - cancelW - 40 * dp.s - 44 * dp.s - divW * 2 - keyGap * (items - 1)) / Math.max(7, units)
         readonly property bool full: String(bridge.displayMode) === "FULLSCREEN"
         readonly property int screens: Math.max(1, Number(bridge.monitorCount) || 1)
         readonly property int here: Number(bridge.activeMonitorIndex)

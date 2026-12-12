@@ -253,6 +253,19 @@ Item {
                 }
                 Timer { id: aiOffTimer; interval: 4000; onTriggered: aiOffKey.armed = false }
             }
+            // 2.1 (Lab v105): OpenAI's billing page without going back through the wizard (Dec 12 testing)
+            LitButton {
+                id: billingKey
+                visible: !va.core
+                anchors.right: aiOffKey.left; anchors.rightMargin: 12 * va.s
+                y: 12 * va.s; width: 250 * va.s; height: 40 * va.s; centered: true
+                title: "OPENAI BILLING"; fitTitle: true
+                tooltip: "Opens OpenAI's billing page in your browser: prepaid credit, auto-recharge and your monthly budget."
+                onActivated: {
+                    bridge.openExternalHelp("api_billing")
+                    va.notice("OPENAI BILLING", "OPENED IN YOUR BROWSER // CREDIT, AUTO-RECHARGE AND BUDGET ARE ALL THERE", "info")
+                }
+            }
             Blurb { id: cpb; x: 26 * va.s; y: 56 * va.s; width: parent.width - 52 * va.s
                     visible: va.core || rightCol.h1 > 150
                     text: va.core ? "AI Co-Pilot is an optional upgrade. It adds talking to the ship, questions and answers, and help that knows what you're doing. Your buttons and automation stay as they are. It needs your own OpenAI API key, which OpenAI bills you for."

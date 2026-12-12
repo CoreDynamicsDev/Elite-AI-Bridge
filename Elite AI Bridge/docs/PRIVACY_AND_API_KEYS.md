@@ -49,9 +49,24 @@ The Bridge never downloads or installs an update by itself. If a newer version e
 Setup > Status shows what's new and a DOWNLOAD key that opens the release page in your
 browser. Turn the check off with CHECK FOR UPDATES on Setup > Status.
 
+## Any Screen (home network)
+Any Screen is off until you turn it on in Setup > ANY SCREEN. While it is on, the Bridge runs a
+small web server on your PC (port 8642) that only answers devices on your home network. Windows
+may ask the first time whether the Bridge (it may say Python) can use private networks.
+A device has to be paired once with the 6-digit code or QR code shown in the Bridge; it then
+keeps a random pairing cookie. Paired devices see flight, navigation and combat information and
+can press flight, navigation and combat keys. They cannot change settings, see your API key or
+files, or close the Bridge. Each device's layout and screen effects choice is saved on your PC.
+Nothing is sent to the internet and no Core Dynamics Dev or third-party server is involved.
+FORGET, FORGET ALL or turning Any Screen off removes paired devices and what they saved.
+
 ## Diagnostics
 Diagnostic/support exports (Setup > Status > MAKE SUPPORT FILE) may contain technical information such as application state,
 settings, logs, hardware/control names, game-state information, or local file paths.
+From 2.1 a support file also starts with basic PC specs: Windows version, processor,
+memory, graphics card, whether the game and Bridge drives are SSDs or hard drives (with
+free space), and screen size and scaling. It contains no serial numbers, user names or
+network details. These are read only at the moment the support file is made.
 Review a support package before sharing it, including when you attach it to a GitHub bug
 report, which is public. Secret API keys should never be intentionally
 included in a support package.

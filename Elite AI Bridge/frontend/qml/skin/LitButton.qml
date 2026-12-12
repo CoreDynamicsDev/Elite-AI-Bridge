@@ -14,6 +14,7 @@ Item {
     property bool pip: true               // lit window (views, modules)
     property bool centered: false         // small pick-one keys (no window, face lights)
     property bool fitTitle: false         // half-width module keys: shrink a long title to fit the key
+    property real textScale: 1.0          // v106: short tab keys ask for bigger text (fitTitle keeps it inside)
     property string tooltip: ""
     property bool available: true
     property string unavailableReason: ""
@@ -66,7 +67,7 @@ Item {
             visible: false
             text: pb.title.toUpperCase()
             font.family: Theme.labelFont; font.weight: Font.DemiBold
-            font.pixelSize: (pb.sub !== "" ? 25 : 20) * pb.u; font.letterSpacing: 2.5 * pb.u
+            font.pixelSize: (pb.sub !== "" ? 25 : 20) * pb.u * pb.textScale; font.letterSpacing: (pb.centered ? 2 : 2.5) * pb.u * pb.textScale
         }
         Column {
             anchors.verticalCenter: parent.verticalCenter
@@ -78,9 +79,9 @@ Item {
                 font.family: Theme.labelFont; font.weight: Font.DemiBold
                 // fitTitle: same size as before unless the title is wider than the key, then
                 // shrink size and spacing together until it fits (probe measures the full width)
-                readonly property real fitK: pb.fitTitle ? Math.min(1, Math.max(0.5, (cap.width - parent.x - 12 * pb.u) / Math.max(1, probe.implicitWidth))) : 1
-                font.pixelSize: (pb.sub !== "" ? 25 : 20) * pb.u * fitK
-                font.letterSpacing: (pb.centered ? 2 : (pb.fitTitle ? 2.5 : 4)) * pb.u * fitK
+                readonly property real fitK: pb.fitTitle ? Math.min(1, Math.max(0.5, (cap.width - (pb.centered ? 0 : parent.x) - 12 * pb.u) / Math.max(1, probe.implicitWidth))) : 1
+                font.pixelSize: (pb.sub !== "" ? 25 : 20) * pb.u * pb.textScale * fitK
+                font.letterSpacing: (pb.centered ? 2 : (pb.fitTitle ? 2.5 : 4)) * pb.u * pb.textScale * fitK
                 color: pb.on ? "#eaffef" : (pb.latched ? "#e8e4d8" : "#d9d4c4")
                 style: pb.faceLit ? Text.Outline : Text.Normal; styleColor: "#3346ff82"
             }

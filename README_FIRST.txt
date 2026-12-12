@@ -1,4 +1,4 @@
-ELITE AI BRIDGE 2.0.5
+ELITE AI BRIDGE 2.1.0
 
 Elite AI Bridge is a free cockpit companion for Elite Dangerous. Version 2.0 is a
 complete redesign: a retro command deck with a setup wizard, guided tours on every

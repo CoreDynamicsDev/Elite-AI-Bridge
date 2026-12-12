@@ -52,6 +52,11 @@ except Exception:
     pass
 
 import EliteAIBridge_v0_12_95 as legacy
+try:  # ANY SCREEN (2.1): the command deck in a browser on another device on the home network
+    import anyscreen as _anyscreen
+except Exception as _anyscreen_exc:  # never stop the Bridge over it
+    _anyscreen = None
+    print(f"[ANYSCREEN] unavailable: {_anyscreen_exc}", flush=True)
 import supporter_codes as _supporter_codes   # 2.0.8: signed supporter codes, checked offline
 import achievements as _achievements         # 2.0.8: hexagon achievement patches, counted on this PC
 _ACH = None                                  # the Achievements tracker; BridgeHost makes it
@@ -6227,6 +6232,70 @@ class _QmlIntraResClient(legacy.INTRARESClient):
         return results, errors
 
 
+class _QmlClipboardBusy(Exception):
+    pass
+
+
+def _qml_win_clipboard_set(text, deadline):
+    """2.1 (Lab v104): put text on the Windows clipboard from a worker thread (route plots).
+    Own window and own function prototypes, so nothing else in the Bridge is touched.
+    Raises _QmlClipboardBusy when another program keeps the clipboard open past deadline."""
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    user32.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+                                       ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                       wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID]
+    user32.CreateWindowExW.restype = wintypes.HWND
+    user32.DestroyWindow.argtypes = [wintypes.HWND]
+    user32.DestroyWindow.restype = wintypes.BOOL
+    user32.OpenClipboard.argtypes = [wintypes.HWND]
+    user32.OpenClipboard.restype = wintypes.BOOL
+    user32.EmptyClipboard.argtypes = []
+    user32.EmptyClipboard.restype = wintypes.BOOL
+    user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+    user32.SetClipboardData.restype = wintypes.HANDLE
+    user32.CloseClipboard.argtypes = []
+    user32.CloseClipboard.restype = wintypes.BOOL
+    kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+    kernel32.GlobalAlloc.restype = wintypes.HANDLE
+    kernel32.GlobalLock.argtypes = [wintypes.HANDLE]
+    kernel32.GlobalLock.restype = ctypes.c_void_p
+    kernel32.GlobalUnlock.argtypes = [wintypes.HANDLE]
+    kernel32.GlobalUnlock.restype = wintypes.BOOL
+    kernel32.GlobalFree.argtypes = [wintypes.HANDLE]
+    kernel32.GlobalFree.restype = wintypes.HANDLE
+
+    data = (str(text) + "\0").encode("utf-16-le")
+    hwnd = user32.CreateWindowExW(0, "STATIC", None, 0, 0, 0, 0, 0, None, None, None, None)
+    if not hwnd:
+        raise OSError(f"CreateWindowExW failed ({ctypes.get_last_error()})")
+    try:
+        while not user32.OpenClipboard(hwnd):
+            if time.monotonic() >= deadline:
+                raise _QmlClipboardBusy("another program has the clipboard open")
+            time.sleep(0.05)
+        try:
+            if not user32.EmptyClipboard():
+                raise OSError(f"EmptyClipboard failed ({ctypes.get_last_error()})")
+            handle = kernel32.GlobalAlloc(0x0002, len(data))          # GMEM_MOVEABLE
+            if not handle:
+                raise OSError(f"GlobalAlloc failed ({ctypes.get_last_error()})")
+            ptr = kernel32.GlobalLock(handle)
+            if not ptr:
+                kernel32.GlobalFree(handle)
+                raise OSError(f"GlobalLock failed ({ctypes.get_last_error()})")
+            ctypes.memmove(ptr, data, len(data))
+            kernel32.GlobalUnlock(handle)
+            if not user32.SetClipboardData(13, handle):                # CF_UNICODETEXT; Windows owns it now
+                err = ctypes.get_last_error()
+                kernel32.GlobalFree(handle)
+                raise OSError(f"SetClipboardData failed ({err})")
+        finally:
+            user32.CloseClipboard()
+    finally:
+        user32.DestroyWindow(hwnd)
+
+
 class HeadlessBridgeApp(legacy.BridgeApp):
     """Run .95 unchanged as the engine while suppressing its legacy windows."""
 
@@ -6607,7 +6676,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
     _UI_PAGE_NAMES = {
         0: "FLIGHT DECK", 1: "NAVIGATION", 2: "COMBAT", 3: "TRADE", 4: "COLONIZATION",
         5: "COMMANDER", 6: "AI & VOICE", 7: "AUDIO", 8: "SETUP", 9: "DISPLAY", 10: "CONTROLS", 11: "AUTOMATION",
-        13: "MINING", 14: "ENGINEERING", 15: "MISSIONS", 16: "PATCHES",
+        13: "MINING", 14: "ENGINEERING", 15: "MISSIONS", 16: "PATCHES", 17: "ANY SCREEN",
     }
 
     def request_copilot_command(self):
@@ -6625,7 +6694,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
             page_index = int(getattr(self, "_qml_ui_context_page", 0) or 0)
         except Exception:
             page_index = 0
-        page_index = max(0, min(16, page_index))
+        page_index = max(0, min(17, page_index))
         workspace = str(getattr(self, "_qml_ui_context_workspace", "") or "").strip()
         snapshot["bridge_ui"] = {
             "page_index": page_index,
@@ -6833,6 +6902,12 @@ class HeadlessBridgeApp(legacy.BridgeApp):
     # Contextual page help + AI UI director. QML remains the visible UI, while
     # this adapter owns narration sequencing and one-shot navigation hints.
     _PAGE_HELP = {
+        # 17: SETUP > ANY SCREEN (v102, its own Setup tab)
+        17: [
+            ("ANY SCREEN", "This is Any Screen. It puts the Bridge's command deck in a web browser on a tablet, laptop or phone on your home network. Turn it on, then on the other device open the address shown and type the six-digit code, or scan the QR code. A code works once."),
+            ("PAIRED DEVICES", "Paired Devices lists every device that has paired, whether it's live now, and the layout and effects it has saved on this PC. Forget ends that device's pairing and deletes what it saved."),
+            ("ACTIONS", "New Code makes a fresh pairing code and stops the old one. Forget All makes every device pair again. Turning Any Screen off does the same."),
+        ],
         # 13: MINING (2026-10-27). The 30-second version for someone who has never mined.
         # 16: PATCHES (2.0.8)
         16: [
@@ -6929,7 +7004,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
             ("ACTION KEYS", "The flight keys: Dock, Launch, Clear and Jump. Docked, the next keys are station services; in space they become Boost, which is Supercruise Overcharge in supercruise. Click a key and the Bridge does it for you. Cancel always stops it."),
         ],
         11: [
-            ("AFTER YOU DOCK", "This is the Automation page: everything the Bridge does on its own. After You Dock, it can refuel, repair and rearm for you."),
+            ("DOCKING", "This is the Automation page: everything the Bridge does on its own. Under Docking you choose whether the Dock key boosts in for you, and it can refuel, repair and rearm when you land."),
             ("IN COMBAT", "In a fight it can move power around, target power plants on big wanted ships, and fire chaff. These are the same switches as on the Combat page."),
             ("AI SPEAKS UP", "AI Speaks Up lets the AI comment or give advice when things happen, without you asking. The big master switch at the top turns all of it on or off; the switches under it choose what it talks about. It never flies the ship."),
             ("AFTER YOU LAUNCH", "Clear and Jump After Launch carries straight on into your plotted jump after Auto Launch. It turns itself off when you close the Bridge."),
@@ -6986,7 +7061,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
 
     def _page_help_start(self, page, start_step=0, end_step=None):
         try:
-            page = max(0, min(16, int(page)))
+            page = max(0, min(17, int(page)))
         except Exception:
             page = 0
         rows = self._PAGE_HELP.get(page) or []
@@ -7161,7 +7236,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
     def _qml_set_ui_hint(self, page, workspace=""):
         """Publish one navigation hint. QML consumes each serial only once."""
         try:
-            page = max(0, min(16, int(page)))
+            page = max(0, min(17, int(page)))
         except Exception:
             return
         self._qml_ui_hint_serial = int(getattr(self, "_qml_ui_hint_serial", 0) or 0) + 1
@@ -7202,7 +7277,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "page": {"type": "string", "enum": ["FLIGHT DECK", "OVERVIEW", "LIVE", "NAVIGATION", "COMBAT", "TRADE", "COLONIZATION", "COMMANDER", "AI", "AUDIO", "SETUP", "DISPLAY", "CONTROLS", "AUTOMATION", "STATUS", "SOUND"]},
+                    "page": {"type": "string", "enum": ["FLIGHT DECK", "OVERVIEW", "LIVE", "NAVIGATION", "COMBAT", "TRADE", "COLONIZATION", "COMMANDER", "AI", "AUDIO", "SETUP", "DISPLAY", "CONTROLS", "AUTOMATION", "STATUS", "SOUND", "ANY SCREEN"]},
                     "workspace": {"type": "string", "description": "Optional subview such as tactical, res_finder, best_trade, route_finder, trade_loop, or main."},
                     "guide": {"type": "boolean", "description": "Start the beginner page-help walkthrough after opening the destination."},
                 },
@@ -7818,7 +7893,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
         # consumes the serial once, so a pilot who manually leaves is not yanked back.
         if name == "show_bridge_workspace":
             page_name = str(args.get("page") or "OVERVIEW").strip().upper()
-            page_map = {"FLIGHT DECK":0, "FLIGHT_DECK":0, "OVERVIEW":0, "LIVE":0, "NAVIGATION":1, "COMBAT":2, "TRADE":3, "COLONIZATION":4, "COMMANDER":5, "AI":6, "AUDIO":7, "SETUP":8, "DISPLAY":9, "CONTROLS":10, "AUTOMATION":11, "STATUS":8, "SOUND":7}
+            page_map = {"FLIGHT DECK":0, "FLIGHT_DECK":0, "OVERVIEW":0, "LIVE":0, "NAVIGATION":1, "COMBAT":2, "TRADE":3, "COLONIZATION":4, "COMMANDER":5, "AI":6, "AUDIO":7, "SETUP":8, "DISPLAY":9, "CONTROLS":10, "AUTOMATION":11, "STATUS":8, "SOUND":7, "ANY SCREEN":17, "ANY_SCREEN":17}
             page = page_map.get(page_name, 0)
             workspace = str(args.get("workspace") or "").strip().lower()
             guide = bool(args.get("guide", False))
@@ -7939,6 +8014,9 @@ class HeadlessBridgeApp(legacy.BridgeApp):
     def _voice_say(self, required_level, text, kind="INFO", key=None, cooldown=5.0, _startup_release=False):
         if self._wizard_runtime_paused() and not _startup_release:
             return False
+        if key == "unknown-destination-prompt" and not getattr(HeadlessBridgeApp._QML_PLOT_TLS, "dest_prompt_due", False):
+            self._qml_defer_destination_prompt(required_level, text, kind, cooldown)
+            return False
 
         spoken_text = str(text or "")
         if str(kind or "").upper() == "POWERPLAY":
@@ -7956,6 +8034,72 @@ class HeadlessBridgeApp(legacy.BridgeApp):
                 required_level = "HIGH"
 
         return self._qml_voice_say(required_level, spoken_text, kind=kind, key=key, cooldown=cooldown, _startup_release=_startup_release)
+
+    # ---- 2.1 (Lab v104): "Where are we headed?" knows about in-system destinations ---------------
+    # Cearlan, Dec 8 to 12: hauling between his carrier and a construction site in the same system,
+    # the Bridge asked "Where are we headed?" on every launch although he had the site picked in the
+    # Nav panel. .95 only counts a system target or a plotted route. Elite's Status.json also has
+    # Destination (system, body or station picked in the Nav panel or on a map). The question now
+    # waits 20 s after the undock (his Status.json runs up to 16 s late, and many pick the target
+    # just after launching), then is asked only if there's still no destination of any kind, the
+    # ship isn't docked again and no trade loop or route has taken over. The 5 minute cooldown stays.
+    _QML_DEST_PROMPT_DELAY_S = 20.0
+
+    def _qml_nav_panel_destination(self):
+        status = getattr(self.state_data, "status", {}) or {}
+        dest = status.get("Destination") if isinstance(status, dict) else None
+        if not isinstance(dest, dict):
+            return ""
+        name = str(dest.get("Name_Localised") or dest.get("Name") or "").strip()
+        if name:
+            return name
+        return "set" if dest.get("System") or dest.get("Body") else ""
+
+    def _qml_knows_destination(self):
+        s = self.state_data
+        if self._qml_nav_panel_destination():
+            return True
+        for value in (getattr(s, "nav_target_system", "-"), getattr(s, "nav_route_destination", "-"),
+                      getattr(self, "travel_route_destination", "-")):
+            if str(value or "-").strip() not in ("", "-"):
+                return True
+        try:
+            if bool(self.trade_loop_enabled_var.get()) or bool(self.trade_loop_pending_route):
+                return True
+        except Exception:
+            pass
+        return False
+
+    def _qml_defer_destination_prompt(self, required_level, text, kind, cooldown):
+        token = int(getattr(self, "_qml_dest_prompt_token", 0) or 0) + 1
+        self._qml_dest_prompt_token = token
+
+        def fire():
+            if token != getattr(self, "_qml_dest_prompt_token", 0):
+                return
+            try:
+                flags = int((getattr(self.state_data, "status", {}) or {}).get("Flags", 0) or 0)
+            except Exception:
+                flags = 0
+            if flags & 0x1:                       # docked again: nothing to ask
+                return
+            dest = self._qml_nav_panel_destination()
+            if dest:
+                self._qml_command_file_log("NAV", f"\"Where are we headed\" not asked: Nav panel destination {dest}")
+                return
+            if self._qml_knows_destination():
+                return
+            tls = HeadlessBridgeApp._QML_PLOT_TLS
+            tls.dest_prompt_due = True
+            try:
+                self._voice_say(required_level, text, kind=kind, key="unknown-destination-prompt", cooldown=cooldown)
+            finally:
+                tls.dest_prompt_due = False
+
+        timer = threading.Timer(self._QML_DEST_PROMPT_DELAY_S, fire)
+        timer.daemon = True
+        timer.name = "DestPrompt"
+        timer.start()
 
     def queue_ai_trigger(self, label, priority=50, key="general", delay=0, cooldown=30):
         # "Profitable sale produced no merit event": only for commanders who switched
@@ -8036,6 +8180,10 @@ class HeadlessBridgeApp(legacy.BridgeApp):
             self._qml_travel_voice(e)
         except Exception:
             pass
+        try:
+            self._qml_colony_voice(e)
+        except Exception:
+            pass
         return super().consider_voice_event(e)
 
     # ---- travel announcer + scans (2026-10-28), TALKATIVE only, facts from the journal ----------
@@ -8058,8 +8206,324 @@ class HeadlessBridgeApp(legacy.BridgeApp):
         if ev == "Scanned":
             what = str(e.get("ScanType") or "").lower()
             noun = {"cargo": "Cargo scan", "crime": "Crime scan", "cabin": "Cabin scan", "data": "Data scan"}.get(what, "Scan")
+            self._qml_scanned_at = time.monotonic()
+            stolen = self._qml_stolen_aboard() if what in ("cargo", "crime") else 0
+            if stolen > 0:
+                self._qml_stop_search_log(f"{noun.upper()} // {stolen} STOLEN ABOARD", e.get("timestamp"))
+                self._voice_say("LOW", _vary_fmt("scanned-hot", ["{n}, and we're carrying stolen goods.",
+                                                                 "{n}. We've got stolen cargo aboard.",
+                                                                 "{n} on us, with hot cargo in the hold."], n=noun),
+                                kind="THREAT", key="scanned-hot", cooldown=30)
+                return
             self._voice_say("HIGH", _vary_fmt("scanned", ["{n} on us.", "We're being scanned. {n}.", "{n}. Someone's having a look.",
                                                           "{n} incoming."], n=noun), kind="SCAN", key="scanned", cooldown=30)
+            return
+        if ev == "ReceiveText":
+            msg = str(e.get("Message") or "")
+            if not msg.startswith("$Police_ThankYouPassedStopAndSearch"):
+                return
+            # Police "passed" lines also go out to other ships nearby: only ours if our own scan just happened.
+            at = float(getattr(self, "_qml_scanned_at", 0.0) or 0.0)
+            if not at or time.monotonic() - at > self._QML_STOP_SEARCH_WINDOW_S:
+                return
+            self._qml_scanned_at = 0.0
+            said = str(e.get("Message_Localised") or "").strip()
+            self._qml_stop_search_log("CLEAR" + (f" // {said}" if said else ""), e.get("timestamp"))
+            self._voice_say("MED", _vary("stop-search-clear", ["Scan's clean. We're free to go.", "Police are happy. Carry on.",
+                                                               "Stop and search done. We're clear."]),
+                            kind="SCAN", key="stop-search-clear", cooldown=60)
+
+    # ---- 2.1 (Lab v106): Dock key without the boost (Dec 12 testing: "i like that, but i can see
+    # where it can cause other people issues if they like to fly in themselves"). Setup > Automation >
+    # DOCK KEY BOOSTS IN. On (default) = .95 as before: boost, coast, throttle 0, request, up to 3
+    # boosts on a Distance denial. Off = request docking only: no boost, throttle left alone, and a
+    # Distance denial just says to fly closer.
+    def _docking_protocol_worker(self):
+        if bool(getattr(self, "_qml_dock_boost", True)):
+            return super()._docking_protocol_worker()
+        s = self.state_data
+        if s.flag("Docked"):
+            raise RuntimeError("ship is already docked.")
+        dock_binds = self._request_docking_bindings()
+        self._native_prepare_cockpit("Docking Protocol")
+        self._station_safety_pips_arm("DOCKING_COMMAND", "Docking Protocol command pressed")
+        self._dynamic_pips_apply_now("STATION_SAFETY", "Docking Protocol command pressed")
+        self.native_command_status = "Docking Protocol: requesting docking (no boost)..."
+        self._native_command_log("Docking Protocol | REQUEST ONLY | boost off in Setup > Automation")
+        result, station = self._request_docking_sequence(dock_binds)
+        if result == "DockingGranted":
+            self.native_command_status = f"Docking Protocol: GRANTED by {station}."
+            self._native_command_log(f"SUCCESS Docking Protocol | granted | {station} | request only")
+            return
+        if result == "DockingRequested":
+            self.native_command_status = f"Docking Protocol: REQUESTED at {station}; response pending."
+            self._native_command_log(f"REQUESTED Docking Protocol | response pending | {station} | request only")
+            return
+        if result == "DockingCancelled":
+            raise RuntimeError(f"DockingCancelled by {station}.")
+        if result == "DockingDenied":
+            if self._docking_denial_is_distance():
+                raise RuntimeError(f"too far from {station}. Fly closer and press Dock again.")
+            reason = str(getattr(s, "last_docking_reason", "-") or "-")
+            raise RuntimeError(f"DockingDenied by {station}: {reason}.")
+        raise RuntimeError(f"unexpected docking response: {result}.")
+
+    # ---- 2.1 (Lab v106): Law and Disorder stop and search (game 4.5, Dec 2026) -------------------
+    # From Dec 12 test journals: a police cargo scan is a "Scanned" (ScanType Cargo) event, and
+    # when it passes the police send "$Police_ThankYouPassedStopAndSearchNN" in the same second. A
+    # cargo or crime scan with stolen goods aboard (Cargo.json "Stolen") is now a warning on every
+    # voice level, and a passed scan says we're clear (NORMAL and up). Both go in the event log as
+    # STOP AND SEARCH. Nothing is guessed about the new crime events not seen in a journal yet.
+    _QML_STOP_SEARCH_WINDOW_S = 30.0
+
+    def _qml_stolen_aboard(self):
+        n = 0
+        for item in list(getattr(self.state_data, "cargo", []) or []):
+            try:
+                n += max(0, int((item or {}).get("Stolen", 0) or 0))
+            except Exception:
+                pass
+        return n
+
+    def _qml_stop_search_log(self, summary, ts=None):
+        try:
+            self.state_data.add_log("STOP AND SEARCH", summary, ts)
+        except Exception:
+            pass
+
+    # ---- 2.1 (Lab v106): colony trips-left callouts ---------------------------------------------
+    # Dec 12 testing: "does the bridge ever call out ... how many trips left in colony". The Colony
+    # page already shows ~N TRIPS LEFT (engine pace: remaining tons / average of the last 6
+    # deliveries). After a delivery the voice now says it too. Elite sends ColonisationConstructionDepot
+    # about a second after ColonisationContribution, so the callout waits 5 s for the new totals, and
+    # several delivery clicks in one stop give one callout. Routine counts are TALKATIVE; the last few
+    # runs, the halfway mark and "all done" are NORMAL and up. Facts only: no count until the engine
+    # has a confirmed delivery to set the pace.
+    _QML_COLONY_SAY_DELAY_MS = 5000
+    # (same day, after the first one) "it just says 190 left, when that didn't really help":
+    # the callout now leads with the item just delivered (loads left of it, or the tons when the last
+    # load is smaller than the hold), then the whole site. Docking at a WHERE TO BUY station when the
+    # last load isn't a full hold says how much to buy, so the hold isn't filled with tons the site
+    # can't take.
+
+    def _qml_colony_item(self, name):
+        """(remaining at the site, aboard, hold size) for one construction item; remaining -1 if unknown."""
+        s = self.state_data
+        key = legacy.market_commodity_key(name or "")
+        remaining = -1
+        try:
+            for r in s.colonization_remaining_rows() or []:
+                if legacy.market_commodity_key(r.get("name") or "") == key:
+                    remaining = max(0, int(r.get("remaining", 0) or 0))
+                    break
+        except Exception:
+            pass
+        aboard = 0
+        for c in list(getattr(s, "cargo", []) or []):
+            try:
+                if legacy.market_commodity_key((c or {}).get("Name_Localised") or (c or {}).get("Name") or "") == key:
+                    aboard += max(0, int(c.get("Count", 0) or 0))
+            except Exception:
+                pass
+        try:
+            cap = max(0, int(float(getattr(s, "cargo_capacity", 0) or 0)))
+        except Exception:
+            cap = 0
+        return remaining, aboard, cap
+
+    def _qml_colony_voice(self, e):
+        ev = str(e.get("event") or "")
+        if ev == "Docked":
+            self._qml_colony_short_load(e)
+            return
+        if ev != "ColonisationContribution":
+            return
+        tons = 0
+        for row in e.get("Contributions") or []:
+            try:
+                amount = max(0, int((row or {}).get("Amount", 0) or 0))
+            except Exception:
+                amount = 0
+            if amount <= 0:
+                continue
+            tons += amount
+            try:
+                name = self.state_data._colonization_resource_name(row)
+            except Exception:
+                name = str(row.get("Name_Localised") or "")
+            items = getattr(self, "_qml_colony_items", None)
+            if items is None:
+                items = self._qml_colony_items = {}
+            items[name] = items.get(name, 0) + amount
+        if tons <= 0:
+            return
+        self._qml_colony_seq = int(getattr(self, "_qml_colony_seq", 0) or 0) + 1
+        self._qml_colony_tons = int(getattr(self, "_qml_colony_tons", 0) or 0) + tons
+        seq = self._qml_colony_seq
+        self.after(self._QML_COLONY_SAY_DELAY_MS, lambda: self._qml_colony_say(seq))
+
+    def _qml_colony_short_load(self, e):
+        station = str(e.get("StationName") or "").strip()
+        item = str(getattr(self, "colony_supply_commodity", "") or "").strip()
+        rows = list(getattr(self, "colony_supply_rows", []) or [])
+        if not station or not item or not any(str((r or {}).get("station") or "").casefold() == station.casefold() for r in rows):
+            return
+        remaining, aboard, cap = self._qml_colony_item(item)
+        if cap <= 0 or remaining <= 0 or remaining >= cap or aboard >= remaining:
+            return
+        need = remaining - aboard
+        self._voice_say("MED", _vary_fmt("colony-short", ["Last load of {i}. Only {n} tons needed, not a full hold.",
+                                                          "Heads up. The site only needs {n} more tons of {i}. Don't fill the hold.",
+                                                          "Last {i} run. Buy {n} tons, not a full hold."], i=item, n=f"{need:,}"),
+                        kind="COLONY", key=f"colony-short:{station.casefold()}:{remaining}", cooldown=600)
+
+    def _qml_colony_say(self, seq):
+        if seq != getattr(self, "_qml_colony_seq", 0):
+            return  # another delivery click in the same stop: that one speaks
+        tons, self._qml_colony_tons = int(getattr(self, "_qml_colony_tons", 0) or 0), 0
+        delivered, self._qml_colony_items = dict(getattr(self, "_qml_colony_items", None) or {}), {}
+        s = self.state_data
+        try:
+            remaining = max(0, int(s.colonization_remaining_total() or 0))
+        except Exception:
+            return
+        try:
+            pace = dict(s.colonization_pace_estimate() or {})
+        except Exception:
+            pace = {}
+        try:
+            progress = float(getattr(s, "colonization_progress", 0.0) or 0.0)
+        except Exception:
+            progress = 0.0
+        mid = str(getattr(s, "colonization_current_market_id", "") or "")
+        marks = getattr(self, "_qml_colony_marks", None)
+        if marks is None:
+            marks = self._qml_colony_marks = {}
+        before = marks.get(mid)
+        marks[mid] = progress
+        key = f"colony-trips:{mid}:{time.monotonic():.0f}"
+        if remaining <= 0 or bool(getattr(s, "colonization_complete", False)):
+            self._voice_say("MED", _vary("colony-done", ["That's the last of it. The site has everything it needs.",
+                                                         "Delivered. That's every ton the site asked for. Nice work.",
+                                                         "And that's it. Construction materials complete."]),
+                            kind="COLONY", key=key, cooldown=0)
+            return
+        level = "HIGH"
+        # the item just delivered first. (Dec 12 testing: 824 t Ceramic Composites + an 86 t CMM top-up
+        # was called "44 more loads of CMM": the main item is the one with the most tons this stop, and
+        # any item that's now finished is named.)
+        item_text = ""
+        cap = 0
+        main = max(delivered.items(), key=lambda kv: kv[1])[0] if delivered else ""
+        done = []
+        for name in delivered:
+            i_rem, _aboard, cap = self._qml_colony_item(name)
+            if i_rem == 0:
+                done.append(name)
+        if main and main in done:
+            item_text = _vary_fmt("colony-item-done", ["That's all the {i}.", "{i} done.", "{i} is finished."], i=main)
+            level = "MED"
+        elif main:
+            i_rem, _aboard, cap = self._qml_colony_item(main)
+            if i_rem > 0 and cap > 0:
+                loads = int(math.ceil(i_rem / float(cap)))
+                if loads == 1 and i_rem < cap:
+                    item_text = _vary_fmt("colony-item-last-short", ["One more load of {i}. Just {t} tons, not a full hold.",
+                                                                    "Last {i} run is {t} tons. Not a full hold."], i=main, t=f"{i_rem:,}")
+                    level = "MED"
+                elif loads == 1:
+                    item_text = _vary_fmt("colony-item-last", ["One more full load of {i}.", "Last load of {i} next."], i=main)
+                    level = "MED"
+                else:
+                    item_text = _vary_fmt("colony-item-loads", ["{i}: {n} loads left.", "{n} more loads of {i}."], i=main, n=f"{loads:,}")
+                    if loads <= 2:
+                        level = "MED"
+        others_done = [n for n in done if n != main]
+        if others_done:
+            item_text = (item_text + " " if item_text else "") + " and ".join(others_done) + " done too."
+            level = "MED"
+        # then the whole site
+        try:
+            hold = max(0, int(float(getattr(s, "cargo_capacity", 0) or 0)))
+        except Exception:
+            hold = 0
+        if hold > 0:
+            n = int(math.ceil(remaining / float(hold)))      # same number as the Colony page's LOADS line
+            known = True
+        else:
+            n = pace.get("trips_left")
+            known = bool(int(pace.get("samples") or 0)) and n is not None
+        site_text = ""
+        if known:
+            n = int(n)
+            if item_text:
+                if n <= 1:
+                    site_text = _vary("colony-site-last", ["That finishes the whole site.", "And the site's done after that."])
+                elif n <= 5:
+                    site_text = _vary_fmt("colony-site-few", ["Only {n} trips left for the whole site.", "{n} trips and the site's done."], n=n)
+                else:
+                    site_text = _vary_fmt("colony-site-many", ["About {n} trips for the whole site.", "Roughly {n} trips to finish the site."], n=f"{n:,}")
+            elif n <= 1:
+                site_text = _vary("colony-last", ["Delivered. One more run and we're done.", "One more trip. That's all she needs.",
+                                                  "Last run coming up. One more load."])
+            elif n <= 5:
+                site_text = _vary_fmt("colony-few", ["Delivered. Only {n} to go.", "{n} more trips. Nearly there.",
+                                                     "Only {n} runs left. Home stretch."], n=n)
+            elif n <= 20:
+                site_text = _vary_fmt("colony-some", ["Delivered. {n} trips left. Keep going.", "{n} more runs to go.",
+                                                      "That's another one. {n} to go."], n=n)
+            else:
+                site_text = _vary_fmt("colony-many", ["{t} tons delivered. About {n} trips to go.",
+                                                      "Delivered. Roughly {n} runs left on this one.",
+                                                      "{t} tons in. About {n} more trips."], n=f"{n:,}", t=f"{tons:,}")
+            if n <= 5:
+                level = "MED"
+        if not item_text and not site_text:
+            return
+        text = " ".join(x for x in (item_text, site_text) if x)
+        if before is not None and before < 0.5 <= progress:
+            text += " " + _vary("colony-half", ["We're past halfway.", "Halfway there.", "That's the halfway mark."])
+            level = "MED"
+        self._voice_say(level, text, kind="COLONY", key=key, cooldown=0)
+        self._qml_colony_pace_say(mid, pace, n if known else None)
+
+    # (Dec 12 testing: "tell the commander what pace they currently have. like your averaging 2.3
+    # runs an hr, about 35 hrs left") TALKATIVE only, its own line after the delivery callout, every
+    # 5th delivery or once an hour. Loop time is the engine's (last 6 deliveries, gaps under 2 min or
+    # over 4 h left out); hours left = the same loads count as the LOADS line x the average loop.
+    _QML_COLONY_PACE_EVERY = 5
+    _QML_COLONY_PACE_GAP_S = 3600.0
+
+    def _qml_colony_pace_say(self, mid, pace, loads):
+        counts = getattr(self, "_qml_colony_counts", None)
+        if counts is None:
+            counts = self._qml_colony_counts = {}
+        counts[mid] = counts.get(mid, 0) + 1
+        try:
+            cycle = float(pace.get("avg_cycle_seconds") or 0)
+            samples = int(pace.get("samples") or 0)
+        except Exception:
+            return
+        if cycle <= 0 or samples < 3 or not loads or loads <= 0:
+            return
+        now = time.monotonic()
+        last = float(getattr(self, "_qml_colony_pace_at", 0.0) or 0.0)
+        if counts[mid] % self._QML_COLONY_PACE_EVERY != 0 and last and now - last < self._QML_COLONY_PACE_GAP_S:
+            return
+        self._qml_colony_pace_at = now
+        runs = 3600.0 / cycle
+        hours = loads * cycle / 3600.0
+        if hours < 1:
+            left = f"{max(1, int(round(hours * 60)))} minutes"
+        elif hours < 10:
+            left = f"{hours:.1f} hours"
+        else:
+            left = f"{int(round(hours))} hours"
+        r = f"{runs:.1f}".rstrip("0").rstrip(".")
+        self._voice_say("HIGH", _vary_fmt("colony-pace", ["You're averaging {r} runs an hour. About {h} of hauling left.",
+                                                          "At this pace, {r} runs an hour. Roughly {h} to finish the site.",
+                                                          "Pace check: {r} runs an hour, about {h} to go."], r=r, h=left),
+                        kind="COLONY", key=f"colony-pace:{mid}:{now:.0f}", cooldown=0)
 
     def _qml_say_arrival(self, system, star, ts):
         s = self.state_data
@@ -8706,6 +9170,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
         needs_binds = name not in ("cancel",)
         if needs_binds and not bool(self._qml_live_elite_bindings()):
             return "I can't do that yet. Elite key binds aren't loaded."
+        self._qml_cmd_source = "VOICE"
         if name == "dock":
             if docked:
                 return "We're already docked."
@@ -8900,6 +9365,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
                 "note": "Nothing has been jettisoned. The commander must say 'confirm' within 20 seconds."}
 
     def _dispatch_bridge_hotkey(self, command_id, source="HOTKEY"):
+        self._qml_cmd_source = str(source or "HOTKEY").upper()
         # During guided setup, operational hotkeys stay blocked. The one exception is
         # Push-to-Talk while the wizard playback test is armed, because that page is
         # explicitly teaching the pilot to use the control they just mapped.
@@ -8957,7 +9423,55 @@ class HeadlessBridgeApp(legacy.BridgeApp):
                 if not self._wait_for(lambda f=flag: not s.flag(f), timeout=self._QML_DOCK_PANEL_WAIT_S, interval=0.05):
                     raise RuntimeError(f"the {name} didn't close; stopped before boosting.")
                 self._native_command_log(f"Clear Station + FSD | {name.upper()} CLOSED")
-        return super()._clear_station_jump_worker()
+        return self._qml_clear_jump_patient()
+
+    # ---- 2.1 (Lab v103): keep watching when Elite's files come in late ----------------------
+    # Cearlan, Dec 10 and 11: the FSD charge was confirmed after 4.5 s (hyperspace) or 6 s
+    # (supercruise), and landing gear after 4 s; on his PC the Bridge read Status.json up to 9 s
+    # late, so jumps that really started (the journal shows StartJump) were called failures. The
+    # .95 routine is unchanged; when it gives up on one of those three, the Bridge keeps watching
+    # (Status.json and StartJump read straight from the journal) without pressing anything else.
+    _QML_FSD_LATE_WAIT_S = 10.0
+    _QML_GEAR_LATE_WAIT_S = 8.0
+    _QML_FSD_LATE_ERRORS = ("FSD start was sent once but Status.json did not confirm charging",
+                            "dedicated Supercruise command was sent once but Elite did not confirm FSD charging")
+
+    def _qml_clear_jump_patient(self):
+        s = self.state_data
+        mark = self._qml_journal_mark()
+        gear_rerun = False
+        while True:
+            try:
+                return super()._clear_station_jump_worker()
+            except legacy.NativeCommandCancelled:
+                raise
+            except RuntimeError as exc:
+                msg = str(exc)
+                if msg.startswith(self._QML_FSD_LATE_ERRORS):
+                    started = time.monotonic()
+                    self._native_command_log(f"Clear Station + FSD | no charge seen yet (Elite's files may be late); "
+                                             f"watching {self._QML_FSD_LATE_WAIT_S:.0f} s more, no keys sent")
+                    jumps = lambda: self._qml_journal_events_since(mark, {"StartJump"})
+                    if self._wait_for(lambda: s.flag("FSD Charging") or s.flag("FSD Jump") or s.flag("Supercruise")
+                                      or bool(jumps()), self._QML_FSD_LATE_WAIT_S, 0.10):
+                        j = jumps()
+                        how = (f"StartJump {j[-1].get('JumpType', '')} in the journal" if j
+                               else ("Supercruise" if s.flag("Supercruise") else "FSD Charging"))
+                        self.native_command_status = "Clear Station + FSD: FSD confirmed (late)."
+                        base = 4.5 if msg.startswith("FSD start") else 6.0    # how long .95 had waited
+                        self._native_command_log(f"SUCCESS Clear Station + FSD | {how} confirmed late, "
+                                                 f"{time.monotonic() - started + base:.1f} s after the key (slow Status.json)")
+                        return
+                    raise
+                if msg.startswith("landing gear retract command was sent once") and not gear_rerun:
+                    self._native_command_log(f"Clear Station + FSD | gear UP not seen yet (Elite's files may be late); "
+                                             f"watching {self._QML_GEAR_LATE_WAIT_S:.0f} s more, no keys sent")
+                    if self._wait_for(lambda: not s.flag("Landing Gear"), self._QML_GEAR_LATE_WAIT_S, 0.10):
+                        self._native_command_log("Clear Station + FSD | gear UP confirmed late; carrying on")
+                        gear_rerun = True
+                        continue            # run the departure again from where it is: gear is up now
+                    raise
+                raise
 
     def _qml_fire_group_now(self):
         try:
@@ -10170,6 +10684,9 @@ class HeadlessBridgeApp(legacy.BridgeApp):
         return False
 
     def _covas_begin_route(self, text, current_system, galaxy_already_open, distance_ly, zoom_wait_time, timing_error):
+        if not self._qml_route_clip_ready(text, lambda: self._covas_begin_route(
+                text, current_system, galaxy_already_open, distance_ly, zoom_wait_time, timing_error)):
+            return
         if not self._qml_plot_keys_ok(text):
             return
         if galaxy_already_open:
@@ -10238,7 +10755,13 @@ class HeadlessBridgeApp(legacy.BridgeApp):
         self._qml_say_command("The galaxy map didn't open. Route not plotted.", "plot-map-failed")
 
     # navigation + cockpit command steps also go to logs\commands.log (diagnostics)
+    _QML_LOG_LOCK = threading.Lock()
+
     def _qml_command_file_log(self, kind, text):
+        with HeadlessBridgeApp._QML_LOG_LOCK:
+            self._qml_command_file_log_unlocked(kind, text)
+
+    def _qml_command_file_log_unlocked(self, kind, text):
         try:
             root = Path(legacy.BRIDGE_DATA_DIR) / "logs"
             root.mkdir(parents=True, exist_ok=True)
@@ -10258,6 +10781,16 @@ class HeadlessBridgeApp(legacy.BridgeApp):
     def nav_log(self, text):
         self._qml_command_file_log("NAV", text)
         return super().nav_log(text)
+
+    # 2.1 (Lab v103): Cearlan Dec 11, "Navigation temporarily PAUSED by Departure Incident Hold"
+    # and nothing else; the reason only lived in memory and was gone after his restart.
+    def _trigger_departure_incident(self, reason):
+        was_held = bool(getattr(self, "trade_loop_departure_incident_hold", False))
+        result = super()._trigger_departure_incident(reason)
+        if result and not was_held and getattr(self, "trade_loop_departure_incident_hold", False):
+            self._qml_command_file_log("NAV", f"DEPARTURE HOLD | {reason} | target={self.trade_loop_departure_incident_target} "
+                                              f"| route plots paused until resumed")
+        return result
 
     def _native_command_log(self, text):
         text = str(text)
@@ -10298,10 +10831,120 @@ class HeadlessBridgeApp(legacy.BridgeApp):
         tls = HeadlessBridgeApp._QML_PLOT_TLS
         prev = getattr(tls, "gen", 0)
         tls.gen = gen
+        self._qml_clip_capture = gen          # 2.1 (Lab v104): clipboard step goes off the main loop
         try:
             return super().nav_portable_route_current()
         finally:
+            self._qml_clip_capture = 0
             tls.gen = prev
+
+    # ---- 2.1 (Lab v104): the route plot's clipboard step runs off the main loop ----------------
+    # Cearlan, Dec 11 and Dec 12: a route plot from the Colonisation / Trade pages started and the
+    # Bridge then logged nothing for 24 and 31 minutes; every deck key he pressed sat in the queue
+    # and went off at once when it came loose. .95 puts the system name on the Windows clipboard
+    # (clipboard_clear / clipboard_append / update) on the main loop, the loop that also runs every
+    # deck key and reads Status.json and the journal. Windows makes a program taking the clipboard
+    # wait on whoever had it last, so a busy or hung program can hold that step (and every key)
+    # for as long as it likes. Same three calls on the plot's start, but now: the name goes onto
+    # the clipboard from its own thread with Windows' own clipboard calls, the main loop carries on,
+    # and the plot's first key (opening the Galaxy Map) waits for it, at most 3 s from the start.
+    # Not done by then: "ROUTE NOT PLOTTED: the Windows clipboard is busy", no keys sent, and every
+    # other key keeps working. Anything else going wrong with Windows' clipboard calls falls back
+    # to the old Tk clipboard, so a plot is never lost to this change.
+    _QML_CLIP_LIMIT_S = 3.0
+
+    def _qml_clip_capturing(self):
+        return bool(self.__dict__.get("_qml_clip_capture")) and threading.current_thread() is threading.main_thread()
+
+    def clipboard_clear(self, **kw):
+        if self._qml_clip_capturing():
+            return None
+        return super().clipboard_clear(**kw)
+
+    def clipboard_append(self, string, **kw):
+        if self._qml_clip_capturing():
+            self._qml_route_clip_start(str(string), int(self.__dict__.get("_qml_clip_capture") or 0))
+            return None
+        return super().clipboard_append(string, **kw)
+
+    def update(self):
+        if self._qml_clip_capturing():
+            return None                        # was only there to push the Tk clipboard out
+        return super().update()
+
+    def _qml_route_clip_start(self, text, gen):
+        job = {"gen": gen, "text": text, "start": time.monotonic(), "done": threading.Event(),
+               "result": None, "took": None, "note": ""}
+        self._qml_route_clip = job
+        if sys.platform != "win32":
+            job["result"] = "fallback"
+            job["done"].set()
+            return
+        worker = self.__dict__.get("_qml_clip_worker")
+        if worker is not None and worker.is_alive():
+            job["result"] = "busy"             # an earlier name is still stuck waiting on Windows
+            job["note"] = "an earlier route's clipboard step is still waiting"
+            job["done"].set()
+            return
+        deadline = job["start"] + self._QML_CLIP_LIMIT_S
+
+        def run():
+            try:
+                _qml_win_clipboard_set(text, deadline)
+                job["result"] = "ok"
+            except _QmlClipboardBusy as exc:
+                job["result"] = "busy"
+                job["note"] = str(exc)
+            except Exception as exc:
+                job["result"] = "fallback"
+                job["note"] = f"{type(exc).__name__}: {exc}"
+            finally:
+                job["took"] = time.monotonic() - job["start"]
+                job["done"].set()
+
+        worker = threading.Thread(target=run, name="RouteClipboard", daemon=True)
+        self._qml_clip_worker = worker
+        worker.start()
+
+    def _qml_route_clip_ready(self, text, retry):
+        """True when the destination is on the clipboard and the plot may press keys.
+        False: not yet (retry is scheduled) or the plot is dropped."""
+        job = self.__dict__.get("_qml_route_clip")
+        if not isinstance(job, dict) or job.get("text") != text or job.get("checked"):
+            return True
+        if not job["done"].is_set():
+            if time.monotonic() - job["start"] < self._QML_CLIP_LIMIT_S:
+                self.after(50, retry)
+                return False
+            job["result"] = job["result"] or "busy"
+            job["note"] = job["note"] or "Windows did not hand the clipboard over in time"
+        job["checked"] = True
+        result = job.get("result")
+        took = job.get("took")
+        if result == "ok":
+            if took is not None and took >= 1.0:
+                self.nav_log(f"Route plot: the Windows clipboard took {took:.1f} s to take the system name.")
+            return True
+        if result == "fallback":
+            if job.get("note"):
+                self.nav_log(f"Route plot: Windows clipboard call failed ({job['note']}); using the old clipboard path.")
+            try:
+                super().clipboard_clear()
+                super().clipboard_append(text)
+                super().update()
+            except Exception as exc:
+                self.nav_log(f"ROUTE NOT PLOTTED: the system name could not go on the clipboard ({exc}). No keys were sent.")
+                self._qml_say_command("Route not plotted. The clipboard didn't work.", "plot-clipboard-failed")
+                self._qml_plot_live = 0
+                return False
+            return True
+        waited = time.monotonic() - job["start"]
+        self.nav_log(f"ROUTE NOT PLOTTED: the Windows clipboard is busy ({job.get('note') or 'another program is holding it'}; "
+                     f"waited {waited:.1f} s). No keys were sent; every other key still works.")
+        self._qml_command_file_log("DIAG", f"ROUTE CLIPBOARD BUSY | {text} | waited {waited:.1f} s")
+        self._qml_say_command("Route not plotted. The Windows clipboard is busy.", "plot-clipboard-busy")
+        self._qml_plot_live = 0
+        return False
 
     # ---- Stale route file ----------------------------------------------------
     # When Elite didn't rewrite NavRoute.json (same-destination replot), .95's
@@ -10395,21 +11038,94 @@ class HeadlessBridgeApp(legacy.BridgeApp):
         except Exception:
             pass
 
+    # ---- 2.1 (Lab v103): read docking replies straight from the journal ------------------
+    # Cearlan, Dec 8 and Dec 11: four times Elite granted docking and the Bridge's sweep kept going,
+    # and a later Select on the contacts tab cancelled the granted docking (twice it even logged
+    # SUCCESS). On his PC the Bridge's own reading of Elite's files runs 3 to 9 s late, and each
+    # attempt only looked for replies newer than what had been read so far, so a late-read grant
+    # counted as old. Now: (1) the sweep reads new docking lines straight from the journal file,
+    # not through the slow reading loop; (2) before every Select it checks whether Elite already
+    # answered any earlier Select, and stops if so (never press again after a reply); (3) after a
+    # grant it watches 2 s for a cancel and reports FAIL if one comes; (4) after "requested" it
+    # waits up to 12 s for Elite's answer.
+    _QML_DOCK_EVENTS = ("DockingRequested", "DockingGranted", "DockingDenied", "DockingCancelled")
+    _QML_DOCK_RESULT_WAIT_S = 12.0
+    _QML_DOCK_CANCEL_WATCH_S = 2.0
+
+    def _qml_journal_mark(self):
+        path = getattr(self, "current_journal", None)
+        try:
+            return (path, int(path.stat().st_size)) if path is not None else None
+        except Exception:
+            return None
+
+    def _qml_journal_events_since(self, mark, names):
+        """Events named in names that Elite wrote to the journal after mark, read from the file
+        itself. A half-written last line is skipped (it's read whole next time)."""
+        if not mark:
+            return []
+        path, pos = mark
+        if getattr(self, "current_journal", None) != path:
+            return []
+        out = []
+        try:
+            with open(path, "rb") as fh:
+                fh.seek(pos)
+                data = fh.read(262144)
+        except Exception:
+            return []
+        for raw in data.split(b"\n"):
+            if b'"event"' not in raw:
+                continue
+            try:
+                e = json.loads(raw.decode("utf-8", "replace"))
+            except Exception:
+                continue
+            if e.get("event") in names:
+                out.append(e)
+        return out
+
     def _qml_docking_tab_sweep(self, binds, start_revision, max_tabs=5):
         s = self.state_data
-        docking_events = {"DockingRequested", "DockingGranted", "DockingDenied", "DockingCancelled"}
+        docking_events = set(self._QML_DOCK_EVENTS)
+        mark = self._qml_journal_mark()
+        first_revision = int(start_revision or 0)
 
         def gui():
             return int((s.status or {}).get("GuiFocus", 0) or 0)
 
-        def replied(before):
-            return (int(getattr(s, "docking_revision", 0) or 0) > before
-                    and str(getattr(s, "last_docking_event", "") or "") in docking_events)
+        def replies():
+            """Every docking reply since the sweep began: from the journal file, else from the
+            Bridge's own (maybe late) reading."""
+            evs = [str(e.get("event")) for e in self._qml_journal_events_since(mark, docking_events)]
+            if evs:
+                return evs
+            if (int(getattr(s, "docking_revision", 0) or 0) > first_revision
+                    and str(getattr(s, "last_docking_event", "") or "") in docking_events):
+                return [str(s.last_docking_event)]
+            return []
+
+        def outcome(evs):
+            final = [e for e in evs if e != "DockingRequested"]
+            return final[-1] if final else (evs[-1] if evs else "")
 
         def done(attempt, late=False):
-            event = str(getattr(s, "last_docking_event", "") or "DockingRequested")
+            evs = replies()
+            event = outcome(evs) or "DockingRequested"
             self._native_command_log(f"Docking TAB SWEEP | {event} confirmed on attempt {attempt}"
                                      + (" (late reply)" if late else ""))
+            if event == "DockingRequested":
+                # requested but not answered yet: wait for Elite's answer, pressing nothing
+                self.native_command_status = "Request Docking: request sent. Waiting for the station's answer..."
+                if self._wait_for(lambda: outcome(replies()) not in ("", "DockingRequested"),
+                                  self._QML_DOCK_RESULT_WAIT_S, 0.10):
+                    event = outcome(replies())
+                    self._native_command_log(f"Docking TAB SWEEP | {event} after the request")
+            if event == "DockingGranted":
+                # a Select already on its way when the grant arrived can cancel it: watch briefly
+                if self._wait_for(lambda: outcome(replies()) == "DockingCancelled", self._QML_DOCK_CANCEL_WATCH_S, 0.10):
+                    event = "DockingCancelled"
+                    self._native_command_log("Docking TAB SWEEP | the grant was cancelled right after it came in")
             try:
                 self._native_tap(binds["UI_Back"], 0.08)
             except Exception:
@@ -10417,34 +11133,39 @@ class HeadlessBridgeApp(legacy.BridgeApp):
             return event
 
         self._native_tap(binds["FocusLeftPanel"], 0.08)
-        if not self._wait_for(lambda: gui() == 2, self._QML_DOCK_PANEL_WAIT_S, 0.04):
+        if not self._wait_for(lambda: gui() == 2 or bool(replies()), self._QML_DOCK_PANEL_WAIT_S, 0.04):
             self._wait_for(lambda: False, 0.5, 0.05)      # one more look, still honours CANCEL
             if gui() != 2:
                 raise RuntimeError("External panel did not become active (GuiFocus 2).")
             self._native_command_log("Docking TAB SWEEP | left panel seen late (slow Status.json)")
+        if replies():
+            return done(0, late=True)                  # the range-check request was already answered
         self._native_command_log(f"Docking TAB SWEEP | starting from pilot's current left-panel tab | max={int(max_tabs)} "
-                                 f"| reply wait {self._QML_DOCK_REPLY_WAIT_S:.1f} s")
-        first_revision = int(start_revision or 0)
+                                 f"| reply wait {self._QML_DOCK_REPLY_WAIT_S:.1f} s | journal read direct")
         for attempt in range(1, int(max_tabs) + 1):
             if gui() != 2:
                 # a slow Status.json can still say "closed" while the panel is open; wait before
                 # tapping again, because a second tap on an open panel closes it
-                if not self._wait_for(lambda: gui() == 2, self._QML_DOCK_PANEL_WAIT_S, 0.04):
+                if not self._wait_for(lambda: gui() == 2 or bool(replies()), self._QML_DOCK_PANEL_WAIT_S, 0.04):
                     self._native_tap(binds["FocusLeftPanel"], 0.08)
                     self._wait_for(lambda: gui() == 2, self._QML_DOCK_PANEL_WAIT_S, 0.04)
+            if replies():
+                # Elite answered an earlier Select: another Select could cancel that answer
+                return done(attempt - 1, late=True)
             self.native_command_status = f"Request Docking: checking left-panel tab {attempt}/{int(max_tabs)}..."
             self._native_command_log(f"Docking TAB SWEEP | attempt {attempt}/{int(max_tabs)}")
-            before = max(first_revision, int(getattr(s, "docking_revision", 0) or 0))
             self._native_tap(binds["UI_Left"], 0.10)
             self._native_tap(binds["UI_Right"], 0.10)
+            if replies():
+                return done(attempt - 1, late=True)
             self._native_tap(binds["UI_Select"], 0.18)
-            if self._wait_for(lambda: replied(before), self._QML_DOCK_REPLY_WAIT_S, 0.04):
+            if self._wait_for(lambda: bool(replies()), self._QML_DOCK_REPLY_WAIT_S, 0.05):
                 return done(attempt)
             if attempt < int(max_tabs):
                 self._native_tap(binds["CyclePreviousPanel"], 0.10)
                 time.sleep(0.06)
         # one last look: a reply to any of the Selects above still counts
-        if self._wait_for(lambda: replied(first_revision), self._QML_DOCK_LATE_WAIT_S, 0.05):
+        if self._wait_for(lambda: bool(replies()), self._QML_DOCK_LATE_WAIT_S, 0.05):
             return done(int(max_tabs), late=True)
         return None
 
@@ -10699,11 +11420,37 @@ class HeadlessBridgeApp(legacy.BridgeApp):
             return result
         return self._qml_native_begin(name, worker)
 
+    # 2.1 (Lab v103), Cearlan Dec 11: his keys did nothing for 8 minutes and commands.log
+    # showed nothing, so we couldn't tell why. Every press of a cockpit routine now writes a
+    # REQUEST line saying what sent it (DECK KEY, ANY SCREEN, HOTKEY, HOTAS, VOICE, AI), and a
+    # press refused because the same routine is still running is logged too (it used to only
+    # change the status text).
+    @property
+    def _qml_cmd_source(self):
+        return self.__dict__.get("_qml_cmd_source_v", ("", 0.0))[0]
+
+    @_qml_cmd_source.setter
+    def _qml_cmd_source(self, value):
+        self.__dict__["_qml_cmd_source_v"] = (str(value or ""), time.monotonic())
+
+    def _qml_take_source(self):
+        src, when = self.__dict__.pop("_qml_cmd_source_v", ("", 0.0))
+        if not src or time.monotonic() - float(when) > 1.0:     # a tag left by a key that started nothing
+            return "VOICE / AI"
+        return src
+
     def _qml_native_begin(self, name, worker):
         name = str(name)
+        src = self._qml_take_source()
+        self._native_command_log(f"REQUEST {name} | from {src}")
         if self.egress_phase == "IDLE":
             if self.native_command_busy and str(self.native_command_name) == name:
                 self.native_command_status = f"BUSY: {name} is already running."
+                try:
+                    age = time.monotonic() - float(getattr(self, "native_command_started_mono", 0.0) or 0.0)
+                except Exception:
+                    age = -1.0
+                self._native_command_log(f"IGNORED {name} | already running for {age:.0f} s | from {src}")
                 return
             if self._qml_plot_active():
                 self._qml_cancel_route_plot(f"replaced by {name}")
@@ -11574,6 +12321,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
             (1, "", ("navigation", "navigation screen", "nav screen", "nav page")),
             (4, "", ("colonization", "colonisation", "colony")),
             (15, "", ("missions", "mission page", "missions page")),
+            (17, "", ("any screen", "anyscreen")),
             (5, "", ("commander", "commander records", "records")),
             (6, "", ("ai", "ai and voice", "voice settings")),
             (7, "", ("audio", "audio settings")),
@@ -12019,7 +12767,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "page": {"type": "string", "enum": ["FLIGHT DECK", "OVERVIEW", "LIVE", "NAVIGATION", "COMBAT", "TRADE", "COLONIZATION", "COMMANDER", "AI", "AUDIO", "SETUP", "DISPLAY", "CONTROLS", "AUTOMATION", "STATUS", "SOUND"]},
+                        "page": {"type": "string", "enum": ["FLIGHT DECK", "OVERVIEW", "LIVE", "NAVIGATION", "COMBAT", "TRADE", "COLONIZATION", "COMMANDER", "AI", "AUDIO", "SETUP", "DISPLAY", "CONTROLS", "AUTOMATION", "STATUS", "SOUND", "ANY SCREEN"]},
                         "workspace": {"type": "string", "description": "Optional focused subview."},
                         "guide": {"type": "boolean", "description": "Start the saved beginner help after opening the page."}
                     },
@@ -12226,7 +12974,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
             return self._copilot_jettison_cargo_tool(args)
         if name == "show_bridge_workspace":
             page_name = str((args or {}).get("page") or "OVERVIEW").strip().upper()
-            page_map = {"FLIGHT DECK":0, "FLIGHT_DECK":0, "OVERVIEW":0, "LIVE":0, "NAVIGATION":1, "COMBAT":2, "TRADE":3, "COLONIZATION":4, "COMMANDER":5, "AI":6, "AUDIO":7, "SETUP":8, "DISPLAY":9, "CONTROLS":10, "AUTOMATION":11, "STATUS":8, "SOUND":7}
+            page_map = {"FLIGHT DECK":0, "FLIGHT_DECK":0, "OVERVIEW":0, "LIVE":0, "NAVIGATION":1, "COMBAT":2, "TRADE":3, "COLONIZATION":4, "COMMANDER":5, "AI":6, "AUDIO":7, "SETUP":8, "DISPLAY":9, "CONTROLS":10, "AUTOMATION":11, "STATUS":8, "SOUND":7, "ANY SCREEN":17, "ANY_SCREEN":17}
             page = page_map.get(page_name, 0)
             workspace = str((args or {}).get("workspace") or "").strip().lower()
             guide = bool((args or {}).get("guide", False))
@@ -12396,6 +13144,9 @@ SETUP_OVERRIDE_DEFAULTS = {
     # says when you're docked where a mission can be handed in
     "mission_voice": True,
     "patch_voice": True,
+    # 2.1 (Lab v106): the Dock key boosts toward the station before requesting (as since .69); off =
+    # request only, no boost and no throttle change, for commanders who fly the approach themselves
+    "dock_boost": True,
     # 2026-10-25 Mining page LOOKING FOR: up to 3 commodities the commander wants to find
     "mining_wanted": [],
     "raw_targets": {},          # 2026-10-28: {"Iron": 150}, set by tapping a raw on Mining > RHINO + RAW
@@ -12922,6 +13673,162 @@ def _set_windows_user_api_key(value: str):
             raise RuntimeError(f"Could not save the API key for this Windows user: {exc}")
 
 
+# ---- 2.1 (Lab v106): PC specs in the support file (Dec 12 testing: "pulls pc specs when it creates the
+# log file so we know if they are on an i3 or HDD"). Read once when a support file is made, never while
+# flying. Windows registry + one short PowerShell call for drive types; every field falls back to "?".
+# No serial numbers, user names or network details.
+_PC_DRIVE_PS = (
+    "$o=@(); foreach($l in @({letters})){{ try {{ $d=Get-Partition -DriveLetter $l -ErrorAction Stop | Get-Disk -ErrorAction Stop; "
+    "$p=Get-PhysicalDisk -ErrorAction Stop | Where-Object {{ $_.DeviceId -eq [string]$d.Number }} | Select-Object -First 1; "
+    "$o+=[pscustomobject]@{{L=$l;Media=[string]$p.MediaType;Bus=[string]$p.BusType;Model=[string]$d.FriendlyName}} }} "
+    "catch {{ $o+=[pscustomobject]@{{L=$l;Media='';Bus='';Model=''}} }} }}; ConvertTo-Json -Compress -InputObject $o"
+)
+
+
+def _pc_reg(path, name, root="HKLM"):
+    try:
+        import winreg
+        hive = winreg.HKEY_LOCAL_MACHINE if root == "HKLM" else winreg.HKEY_CURRENT_USER
+        with winreg.OpenKey(hive, path) as k:
+            return winreg.QueryValueEx(k, name)[0]
+    except Exception:
+        return None
+
+
+def _pc_gpus():
+    names = []
+    try:
+        import winreg
+        base = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, base) as k:
+            for i in range(32):
+                try:
+                    sub = winreg.EnumKey(k, i)
+                except OSError:
+                    break
+                if not sub.isdigit():
+                    continue
+                desc = _pc_reg(base + "\\" + sub, "DriverDesc")
+                if desc and str(desc) not in names and "Basic Display" not in str(desc) and "Remote" not in str(desc):
+                    names.append(str(desc))
+    except Exception:
+        pass
+    return names
+
+
+def _pc_ram():
+    try:
+        class MEMSTAT(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong), ("ullTotalPhys", ctypes.c_ulonglong),
+                        ("ullAvailPhys", ctypes.c_ulonglong), ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong), ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+        m = MEMSTAT(); m.dwLength = ctypes.sizeof(MEMSTAT)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):
+            return m.ullTotalPhys, m.ullAvailPhys
+    except Exception:
+        pass
+    return None, None
+
+
+def _pc_screen():
+    try:
+        u = ctypes.windll.user32
+        w, h, mons = u.GetSystemMetrics(0), u.GetSystemMetrics(1), u.GetSystemMetrics(80)
+        try:
+            dpi = int(u.GetDpiForSystem())
+        except Exception:
+            dpi = 96
+        return w, h, mons, dpi
+    except Exception:
+        return None
+
+
+def _pc_drive_kinds(letters, run_ps=None):
+    """{'C': ('SSD', 'NVMe', 'Samsung SSD 980')} from one PowerShell call (8 s cap)."""
+    out = {}
+    letters = [l for l in letters if l and len(l) == 1 and l.isalpha()]
+    if not letters:
+        return out
+    script = _PC_DRIVE_PS.format(letters=",".join("'" + l + "'" for l in letters))
+    try:
+        if run_ps is not None:
+            raw = run_ps(script)
+        else:
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            raw = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                                 capture_output=True, text=True, timeout=8, creationflags=flags).stdout
+        data = json.loads(raw or "[]")
+        if isinstance(data, dict):
+            data = [data]
+        for row in data:
+            media = str(row.get("Media") or "").strip()
+            media = {"SSD": "SSD", "HDD": "HARD DRIVE", "Unspecified": "UNKNOWN TYPE", "SCM": "SSD"}.get(media, media or "UNKNOWN TYPE")
+            out[str(row.get("L") or "").upper()] = (media, str(row.get("Bus") or "").strip(), str(row.get("Model") or "").strip())
+    except Exception:
+        pass
+    return out
+
+
+def _pc_gb(n):
+    return f"{n / (1024 ** 3):.1f} GB" if n else "?"
+
+
+def _pc_specs_text(journal_dir, bridge_dir, run_ps=None, info=None):
+    """The PC section at the top of Bridge_Diagnostic_*.txt. info overrides any field (tests)."""
+    info = dict(info or {})
+    lines = ["PC (read when this support file was made)"]
+    try:
+        if "windows" in info:
+            win = info["windows"]
+        else:
+            cv = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+            name = str(_pc_reg(cv, "ProductName") or "Windows")
+            build = str(_pc_reg(cv, "CurrentBuild") or (sys.getwindowsversion().build if hasattr(sys, "getwindowsversion") else "?"))
+            ubr = _pc_reg(cv, "UBR")
+            disp = _pc_reg(cv, "DisplayVersion") or _pc_reg(cv, "ReleaseId") or ""
+            if build.isdigit() and int(build) >= 22000:
+                name = name.replace("Windows 10", "Windows 11")    # the registry still says 10 on 11
+            win = f"{name} {disp}".strip() + f" (build {build}{'.' + str(ubr) if ubr is not None else ''})"
+        lines.append(f"Windows: {win}")
+    except Exception:
+        lines.append("Windows: ?")
+    try:
+        cpu = info.get("cpu") or str(_pc_reg(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString") or "?").strip()
+        threads = info.get("threads") or os.cpu_count() or "?"
+        lines.append(f"CPU: {' '.join(str(cpu).split())} // {threads} threads")
+    except Exception:
+        lines.append("CPU: ?")
+    total, free = info.get("ram", None) or _pc_ram()
+    lines.append(f"RAM: {_pc_gb(total)} total // {_pc_gb(free)} free now")
+    gpus = info.get("gpus") if "gpus" in info else _pc_gpus()
+    lines.append("GPU: " + (" + ".join(gpus) if gpus else "?"))
+    drives = []
+    for label, folder in (("Elite journal drive", journal_dir), ("Bridge drive", bridge_dir)):
+        m = re.match(r"^([A-Za-z]):", str(folder or ""))
+        letter = m.group(1).upper() if m else "?"
+        drives.append((label, folder, letter))
+    kinds = info.get("drives") if "drives" in info else _pc_drive_kinds(sorted({d[2] for d in drives if d[2] != "?"}), run_ps)
+    for label, folder, letter in drives:
+        media, bus, model = kinds.get(letter, ("UNKNOWN TYPE", "", ""))
+        try:
+            free_b = shutil.disk_usage(str(folder)).free
+        except Exception:
+            free_b = None
+        bits = [f"{letter}: {media}" + (f" ({bus})" if bus and bus not in ("Unknown", "0") else "")]
+        if model:
+            bits.append(model)
+        bits.append(f"{_pc_gb(free_b)} free")
+        lines.append(f"{label}: " + " // ".join(bits))
+    scr = info.get("screen") if "screen" in info else _pc_screen()
+    if scr:
+        w, h, mons, dpi = scr
+        lines.append(f"Screen: {w} x {h} main // {mons} monitor{'s' if mons != 1 else ''} // scaling {round(dpi / 96 * 100)}%")
+    else:
+        lines.append("Screen: ?")
+    lines.append(f"Python: {sys.version.split()[0]}")
+    return "\n".join(lines)
+
+
 class BridgeHost:
     def __init__(self, port: int, token: str):
         self.port = int(port)
@@ -12930,6 +13837,7 @@ class BridgeHost:
         self.command_queue: queue.Queue[dict[str, Any]] = queue.Queue()
         self.httpd: ThreadingHTTPServer | None = None
         self.app: HeadlessBridgeApp | None = None
+        self.anyscreen = None  # ANY SCREEN server, created in run()
         self.trade_run_target_cycles: int = 0  # 0 = continuous
         self.trade_run_baseline_sells: int = 0
         self.trade_run_completed_cycles: int = 0
@@ -13403,6 +14311,7 @@ class BridgeHost:
                         "age": legacy.market_age_text(r.get("updated_at")),
                         "ageHours": -1.0 if age_s is None else round(float(age_s) / 3600.0, 2),
                     })
+                    self._colony_place_fill(rows_out[-1], r)      # 2.1 (Lab v105): what kind of place, which body
                 self.colony_supply_rows = rows_out
                 hid = f" // {hidden} HIDDEN BY TRADE FILTERS" if hidden else ""
                 self.colony_supply_status = (f"{len(rows_out)} STATIONS SELL {commodity.upper()} // NEAREST FIRST // YOU NEED {int(need):,} T{hid}"
@@ -13412,8 +14321,151 @@ class BridgeHost:
                 self.colony_supply_status = f"SUPPLY SEARCH FAILED // {str(exc)[:120].upper()}"
             finally:
                 self.colony_supply_busy = False
+            if rows_out:
+                self._colony_bodies_from_edsm(rows_out)
 
         threading.Thread(target=worker, daemon=True, name="ColonySupplySearch").start()
+
+    # ---- 2.1 (Lab v105): NEXT RUN says what kind of place the buy station is, and which body ----
+    # Dec 12 testing: hauling Ceramic Composites from Benoit Heights, nothing in the Bridge said it
+    # was a planet base or which planet it was on. The market search already brings the station
+    # type and its distance from the star; the body comes from the journal (places you've been)
+    # or from EDSM's stations list for that system (body name, and latitude / longitude for surface
+    # bases), looked up after the list is shown, a few systems per search, once per session.
+    _COLONY_KINDS = (                      # (words in the type, label, where)
+        (("planetaryconstructiondepot", "planetary construction"), "SURFACE SITE", "SURFACE"),
+        (("spaceconstructiondepot", "space construction", "orbital construction"), "ORBITAL SITE", "ORBITAL"),
+        (("onfootsettlement", "settlement"), "SETTLEMENT", "SURFACE"),
+        (("craterport", "planetary port", "surfacestation", "surface station", "dockableplanetstation"), "SURFACE PORT", "SURFACE"),
+        (("crateroutpost", "planetary outpost"), "SURFACE OUTPOST", "SURFACE"),
+        (("fleetcarrier", "fleet carrier", "drake-class", "carrier"), "FLEET CARRIER", "CARRIER"),
+        (("asteroidbase", "asteroid"), "ASTEROID BASE", "ORBITAL"),
+        (("megaship", "mega ship"), "MEGASHIP", "ORBITAL"),
+        (("coriolis", "orbis", "ocellus", "bernal", "dodec", "starport"), "STARPORT", "ORBITAL"),
+        (("outpost",), "OUTPOST", "ORBITAL"),
+        (("planet", "surface"), "SURFACE BASE", "SURFACE"),
+    )
+    _COLONY_EDSM_SYSTEMS = 8
+
+    @classmethod
+    def _colony_station_kind(cls, station_type):
+        low = str(station_type or "").strip().casefold()
+        if not low or low in ("unknown", "-", "?"):
+            return "", "UNKNOWN"
+        for words, label, where in cls._COLONY_KINDS:
+            if any(w in low for w in words):
+                return label, where
+        return "", "UNKNOWN"
+
+    def _colony_place_fill(self, row, raw):
+        """Kind, where (SURFACE / ORBITAL / CARRIER / UNKNOWN) and body for one supply row."""
+        stype = str((raw or {}).get("station_type") or "")
+        try:
+            mid = int((raw or {}).get("market_id") or 0)
+        except Exception:
+            mid = 0
+        meta = {}
+        try:
+            key = legacy.EliteState._station_meta_key(row.get("system"), row.get("station"))
+            meta = dict(self.app.state_data.station_metadata.get(key) or {})
+        except Exception:
+            meta = {}
+        if not stype:
+            stype = str(meta.get("station_type") or "")
+        label, where = self._colony_station_kind(stype)
+        row.update({"marketId": mid, "stype": stype, "kind": label, "where": where,
+                    "body": str(meta.get("body") or ""), "lat": None, "lon": None})
+        if row.get("ls", -1) in (-1, None) and meta.get("arrival_ls") is not None:
+            try:
+                row["ls"] = int(round(float(meta.get("arrival_ls"))))
+            except Exception:
+                pass
+        cached = self.__dict__.setdefault("_colony_edsm", {}).get(str(row.get("system") or "").casefold())
+        if cached:
+            self._colony_apply_edsm(row, cached)
+
+    @classmethod
+    def _colony_apply_edsm(cls, row, stations):
+        """Fill body (and kind, if the market didn't say) from one system's EDSM station list."""
+        mid, name = row.get("marketId") or 0, str(row.get("station") or "").casefold()
+        hit = None
+        for st in stations or []:
+            if (mid and st.get("marketId") == mid) or str(st.get("name") or "").casefold() == name:
+                hit = st
+                break
+        if not hit:
+            return False
+        body = hit.get("body") if isinstance(hit.get("body"), dict) else {}
+        changed = False
+        if body.get("name") and not row.get("body"):
+            row["body"] = str(body.get("name"))
+            changed = True
+        if row.get("where") in ("SURFACE", "UNKNOWN") and body.get("latitude") is not None and body.get("longitude") is not None:
+            try:
+                row["lat"], row["lon"] = round(float(body["latitude"]), 2), round(float(body["longitude"]), 2)
+                changed = True
+            except Exception:
+                pass
+        if not row.get("kind") and hit.get("type"):
+            label, where = cls._colony_station_kind(hit.get("type"))
+            if label:
+                row["kind"], row["where"], row["stype"] = label, where, str(hit.get("type"))
+                changed = True
+                if where == "SURFACE" and body.get("latitude") is not None and row.get("lat") is None:
+                    try:
+                        row["lat"], row["lon"] = round(float(body["latitude"]), 2), round(float(body["longitude"]), 2)
+                    except Exception:
+                        pass
+        if row.get("ls", -1) in (-1, None) and hit.get("distanceToArrival") is not None:
+            try:
+                row["ls"] = int(round(float(hit["distanceToArrival"])))
+                changed = True
+            except Exception:
+                pass
+        return changed
+
+    def _colony_edsm_stations(self, system):
+        """One system's EDSM station list (cached for the session; None = not reachable now)."""
+        cache = self.__dict__.setdefault("_colony_edsm", {})
+        key = str(system or "").casefold()
+        if key in cache:
+            return cache[key]
+        params = _urlparse.urlencode({"systemName": system})
+        req = _urlrequest.Request("https://www.edsm.net/api-system-v1/stations?" + params,
+                                  headers={"User-Agent": "Elite-AI-Bridge"}, method="GET")
+        try:
+            with _urlrequest.urlopen(req, timeout=8) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="replace") or "{}")
+        except Exception:
+            return None                                 # network trouble: try again on the next search
+        stations = list((data or {}).get("stations") or []) if isinstance(data, dict) else []
+        cache[key] = stations
+        return stations
+
+    def _colony_bodies_from_edsm(self, rows_out):
+        """After the list is up: fill bodies for the first few systems, nearest first. Runs on the search thread."""
+        want, seen = [], set()
+        for row in rows_out:
+            sys_name = str(row.get("system") or "")
+            if row.get("body") and (row.get("where") != "SURFACE" or row.get("lat") is not None):
+                continue
+            if sys_name and sys_name.casefold() not in seen:
+                seen.add(sys_name.casefold())
+                want.append(sys_name)
+            if len(want) >= self._COLONY_EDSM_SYSTEMS:
+                break
+        changed = False
+        for sys_name in want:
+            stations = self._colony_edsm_stations(sys_name)
+            if stations is None:
+                break
+            for row in rows_out:
+                if str(row.get("system") or "").casefold() == sys_name.casefold():
+                    changed = self._colony_apply_edsm(row, stations) or changed
+            if changed and self.colony_supply_rows is rows_out:
+                self.colony_supply_rows = [dict(r) for r in rows_out]   # a new list, so the page redraws
+                rows_out = self.colony_supply_rows
+                changed = False
 
     def _colony_my_sites(self, snap):
         scanner = getattr(self, "colony_site_scanner", None)
@@ -14180,6 +15232,8 @@ class BridgeHost:
         snap.update(self._achievements_snapshot())
         snap["setupPatchVoice"] = bool(self.setup_overrides.get("patch_voice", True))
         self.app._qml_powerplay_callouts = snap["setupPowerplayCallouts"]
+        snap["setupDockBoost"] = bool(self.setup_overrides.get("dock_boost", True))
+        self.app._qml_dock_boost = snap["setupDockBoost"]
         self.app._qml_collector_cfg = (str(self.setup_overrides.get("collector_group") or "A"),
                                        str(self.setup_overrides.get("collector_fire") or "SECONDARY"))
         self.app._qml_collector_confirmed = bool(self.setup_overrides.get("collector_confirmed", False))
@@ -14690,6 +15744,11 @@ class BridgeHost:
                     self._json(200, {"ok": True, "backendVersion": BACKEND_VERSION, "integrationVersion": INTEGRATION_VERSION})
                 elif self.path == "/state":
                     self._json(200, host.shared.get())
+                elif self.path == "/anyscreen":
+                    if host.anyscreen is None:
+                        self._json(503, {"ok": False, "error": "ANY SCREEN unavailable"})
+                    else:
+                        self._json(200, {"ok": True, **host.anyscreen.status()})
                 else:
                     self._json(404, {"ok": False, "error": "not found"})
 
@@ -14715,7 +15774,8 @@ class BridgeHost:
                     if command not in allowed:
                         self._json(400, {"ok": False, "error": f"unsupported command: {command}"})
                         return
-                    item = {"type": "command", "command": command, "requested_at": time.time()}
+                    item = {"type": "command", "command": command, "requested_at": time.time(),
+                            "source": "ANY SCREEN" if str(data.get("source") or "") == "anyscreen" else "DECK KEY"}
                     if command == "control_bind_row":
                         try:
                             row_index = int(data.get("row_index", -1))
@@ -14798,7 +15858,7 @@ class BridgeHost:
                             "auto_refuel", "auto_repair", "auto_rearm", "dynamic_pips", "auto_powerplant",
                             "auto_chaff", "auto_chaff_profile", "ai_trade_auto", "ai_mission_auto", "ai_travel_auto",
                             "ai_smart_auto", "commander_address", "ai_context", "ai_tool_mode", "bridge_mode",
-                            "debrief_on_start", "powerplay_callouts", "mission_voice", "patch_voice", "mining_wanted", "collector_group", "collector_fire", "collector_confirmed",
+                            "debrief_on_start", "powerplay_callouts", "mission_voice", "patch_voice", "dock_boost", "mining_wanted", "collector_group", "collector_fire", "collector_confirmed",
                             "raw_targets", "trade_pad", "trade_stations", "journal_dir", "supporter_code",
                         }
                         if name not in allowed_setup_names:
@@ -14985,6 +16045,26 @@ class BridgeHost:
                             item["step"] = 0
                     host.command_queue.put(item)
                     self._json(202, {"ok": True, "accepted": command})
+                elif self.path == "/anyscreen":
+                    if host.anyscreen is None:
+                        self._json(503, {"ok": False, "error": "ANY SCREEN unavailable"})
+                        return
+                    action = str(data.get("action") or "").strip().lower()
+                    a = host.anyscreen
+                    if action == "enable":
+                        a.set_enabled(True)
+                    elif action == "disable":
+                        a.set_enabled(False)
+                    elif action == "new_code":
+                        a.new_code()
+                    elif action == "forget":
+                        a.forget(str(data.get("id") or ""))
+                    elif action == "forget_all":
+                        a.forget_all()
+                    elif action != "status":
+                        self._json(400, {"ok": False, "error": "unknown ANY SCREEN action"})
+                        return
+                    self._json(200, {"ok": True, **a.status()})
                 elif self.path == "/shutdown":
                     host.command_queue.put({"type": "shutdown"})
                     self._json(202, {"ok": True})
@@ -15307,8 +16387,28 @@ class BridgeHost:
         snap["tradeStations"] = str(self.setup_overrides.get("trade_stations") or "ALL")
 
     def drain_commands(self):
+        # 2.1 (Lab v103): always come back in 40 ms. Before, an unexpected error escaping this
+        # loop would have stopped it for good, and every key would do nothing until a restart.
+        stop = False
+        try:
+            stop = self._drain_commands_once() == "stop"
+        except Exception as exc:
+            try:
+                self.app._qml_command_file_log("DIAG", f"COMMAND QUEUE | unexpected error, carried on: {exc!r}")
+            except Exception:
+                pass
+        finally:
+            if not stop and self.app is not None:
+                try:
+                    self.app.after(40, self.drain_commands)
+                except Exception:
+                    pass
+
+    def _drain_commands_once(self):
         if self.app is None:
-            return
+            return "stop"
+        self._qml_drain_mono = time.monotonic()
+        self._qml_main_ident = threading.get_ident()
         for _ in range(12):
             try:
                 item = self.command_queue.get_nowait()
@@ -15323,10 +16423,14 @@ class BridgeHost:
                     self.stop_http()
                 finally:
                     self.app._on_close_bridge()
-                return
+                return "stop"
 
             command = item.get("command")
             try:
+                self.app._qml_cmd_source = str(item.get("source") or "DECK KEY")
+                waited = time.time() - float(item.get("requested_at") or time.time())
+                if waited > 3.0 and command in ("dock", "launch", "clear", "cancel", "diagnostic"):
+                    self.app._qml_command_file_log("DIAG", f"COMMAND QUEUE | {command} waited {waited:.1f} s before the Bridge took it")
                 if command in ELITE_CONTROL_COMMANDS and not bool(self.app._qml_live_elite_bindings()):
                     label = str(command or "Elite control").replace("_", " ").upper()
                     self.app._native_set_status(
@@ -15399,7 +16503,11 @@ class BridgeHost:
                     diagnostic_target = export_dir / f"Bridge_Diagnostic_{stamp}.txt"
                     bundle_target = export_dir / f"Elite_AI_Bridge_Diagnostics_{stamp}.zip"
                     record_target.write_text(json.dumps(commander_keys, ensure_ascii=False, indent=2), encoding="utf-8")
-                    diagnostic_target.write_text(self.app.diagnostic_text() + "\n", encoding="utf-8")
+                    try:
+                        pc_text = _pc_specs_text(Path(getattr(legacy, "JOURNAL_DIR")), Path(__file__).resolve().parent)
+                    except Exception as exc:
+                        pc_text = f"PC: could not read ({type(exc).__name__})"
+                    diagnostic_target.write_text(pc_text + "\n\n" + self.app.diagnostic_text() + "\n", encoding="utf-8")
                     metadata = {
                         "integration_version": INTEGRATION_VERSION,
                         "backend_version": BACKEND_VERSION,
@@ -15515,7 +16623,7 @@ class BridgeHost:
                 elif command == "page_help_stop":
                     self.app.after(0, self.app._page_help_stop)
                 elif command == "ui_context":
-                    page = max(0, min(16, int(item.get("page", 0))))
+                    page = max(0, min(17, int(item.get("page", 0))))
                     workspace = str(item.get("workspace") or "main").strip().lower()
                     def _set_ui_context():
                         self.app._qml_ui_context_page = page
@@ -15897,8 +17005,10 @@ class BridgeHost:
                                     else:
                                         self._supporter_error = str(got.get("reason") or "That code didn't work.")
                                         print("[SUPPORTER] code refused", flush=True)
-                            elif name in ("debrief_on_start", "powerplay_callouts", "mission_voice", "patch_voice"):
+                            elif name in ("debrief_on_start", "powerplay_callouts", "mission_voice", "patch_voice", "dock_boost"):
                                 self.setup_overrides[name] = bool(value); self._save_setup_overrides()
+                                if name == "dock_boost":
+                                    self.app._qml_dock_boost = bool(value)
                             elif name == "mining_wanted":
                                 self.setup_overrides[name] = list(value); self._save_setup_overrides()
                             elif name in ("collector_group", "collector_fire", "trade_pad", "trade_stations"):
@@ -16633,15 +17743,85 @@ class BridgeHost:
                     self.app._native_set_status(f"QML command request failed: {exc}")
                 except Exception:
                     pass
+
+    # ---- 2.1 (Lab v103): main-loop watchdog (logging only) -------------------------------
+    # Every deck key, the support-file key included, waits in a queue that the Bridge's main
+    # loop empties every 40 ms. The same loop reads Status.json and the journal. Cearlan, Dec 11:
+    # every key dead for 8 minutes with nothing logged; on his PC the files are also read 3 to
+    # 16 s late. When the loop is busy for over 3 s this writes where it was busy (MAIN LOOP SLOW,
+    # at most once a minute); stuck for 15 s it writes MAIN LOOP STALLED with the code it's in,
+    # and the full trace goes to qml_backend.log. Nothing is changed or restarted.
+    _QML_LOOP_SLOW_S = 3.0
+    _QML_LOOP_STALL_S = 15.0
+
+    def _qml_main_stack(self, limit=6):
+        import traceback
+        ident = getattr(self, "_qml_main_ident", None)
+        frame = sys._current_frames().get(ident) if ident else None
+        if frame is None:
+            return "", ""
+        stack = traceback.extract_stack(frame)
+        short = " <- ".join(f"{Path(f.filename).name}:{f.name}:{f.lineno}" for f in reversed(stack[-limit:]))
+        return short, "".join(traceback.format_list(stack))
+
+    def _qml_main_loop_watchdog(self):
+        last_slow_log = 0.0
+        stalled_logged_for = None
+        worst = 0.0
+        worst_where = ""
+        while not getattr(self, "_qml_watchdog_stop", False):
+            time.sleep(0.5)
+            app = self.app
+            seen = getattr(self, "_qml_drain_mono", None)
+            if app is None or seen is None:
+                continue
+            busy = time.monotonic() - seen
+            if busy >= self._QML_LOOP_SLOW_S:
+                if busy > worst:
+                    worst, (worst_where, _full) = busy, self._qml_main_stack()
+                if busy >= self._QML_LOOP_STALL_S and stalled_logged_for != seen:
+                    stalled_logged_for = seen
+                    where, full = self._qml_main_stack(8)
+                    try:
+                        waiting = self.command_queue.qsize()
+                    except Exception:
+                        waiting = -1
+                    app._qml_command_file_log("DIAG", f"MAIN LOOP STALLED | {busy:.0f} s | {waiting} key presses waiting | in {where}")
+                    print(f"[WATCHDOG] main loop stalled {busy:.0f} s, {waiting} commands waiting:\n{full}", flush=True)
+            elif worst:
+                now = time.monotonic()
+                if now - last_slow_log >= 60.0:
+                    app._qml_command_file_log("DIAG", f"MAIN LOOP SLOW | busy {worst:.1f} s | in {worst_where}")
+                    last_slow_log = now
+                worst, worst_where = 0.0, ""
+
+    def _anyscreen_log(self, text):
+        app = self.app
+        if app is not None and hasattr(app, "_qml_command_file_log"):
+            app._qml_command_file_log("NET", text)
+        print(f"[ANYSCREEN] {text}", flush=True)
+
+    def _anyscreen_create(self):
+        if _anyscreen is None:
+            return
         try:
-            self.app.after(40, self.drain_commands)
-        except Exception:
-            pass
+            here = Path(__file__).resolve().parent
+            self.anyscreen = _anyscreen.AnyScreen(
+                data_dir=Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "EliteAIBridge",
+                web_dir=here.parent / "frontend" / "anyscreen",
+                skin_dir=here.parent / "frontend" / "qml" / "skin",
+                get_state=self.shared.get, local_port=self.port, local_token=self.token,
+                log=self._anyscreen_log)
+            self.anyscreen.start_if_enabled()
+        except Exception as exc:
+            self.anyscreen = None
+            print(f"[ANYSCREEN] start failed: {exc}", flush=True)
 
     def run(self):
         self.start_http()
         self.app = HeadlessBridgeApp()
         self.app._qml_host = self
+        self._anyscreen_create()
         _qml_restrict_controller_bindings_to_ptt(self.app)
         self._apply_setup_overrides()
         try:
@@ -16663,10 +17843,13 @@ class BridgeHost:
             pass
         self.app.after(50, self.drain_commands)
         self.app.after(100, self.refresh_snapshot)
+        threading.Thread(target=self._qml_main_loop_watchdog, daemon=True, name="MainLoopWatch").start()
         try:
             self.app.mainloop()
         finally:
             self._save_ai_usage_totals(force=True)
+            if self.anyscreen is not None:
+                self.anyscreen.stop()
             self.stop_http()
 
 

@@ -77,7 +77,7 @@ Item {
     }
     function isActive(page) {
         var p = col.app.currentPage
-        if (page === 8) return p === 6 || p === 7 || p === 8 || p === 9 || p === 10 || p === 11
+        if (page === 8) return p === 6 || p === 7 || p === 8 || p === 9 || p === 10 || p === 11 || p === 17
         return p === page
     }
 

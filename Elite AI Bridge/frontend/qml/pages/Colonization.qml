@@ -28,6 +28,23 @@ Item {
     function up(x) { x = String(x === undefined || x === null ? "-" : x); return x === "" ? "-" : x.toUpperCase() }
     function num(v) { return Math.round(Number(v) || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",") }
     function ageColor(h) { return h < 0 ? Theme.dimText : (h < 1 ? Theme.ok : (h < 12 ? Theme.phosphor : (h < 24 ? Theme.info : Theme.bad))) }
+    // 2.1 (Lab v105): what kind of place a supply station is, and which body it's on
+    function placeLine(r) {
+        if (!r) return ""
+        var bits = []
+        if (r.kind) bits.push(String(r.kind))
+        if (r.body) bits.push((r.where === "SURFACE" ? "ON " : "AT ") + up(r.body))
+        return bits.length ? bits.join("  //  ") : "TYPE AND BODY NOT KNOWN YET"
+    }
+    function placeWhere(r) {
+        if (!r) return ""
+        var bits = []
+        if (r.lat !== null && r.lat !== undefined && r.lon !== null && r.lon !== undefined)
+            bits.push("LAT " + Number(r.lat).toFixed(2) + "  LON " + Number(r.lon).toFixed(2))
+        if (Number(r.ls) >= 0) bits.push(num(r.ls) + " LS FROM THE STAR")
+        return bits.join("  //  ")
+    }
+    function placeTag(r) { return !r ? "" : (r.where === "SURFACE" ? "SURFACE" : (r.where === "CARRIER" ? "CARRIER" : "")) }
     function ageText(a) { a = String(a || "?"); return a.replace(/(\d+)d/, "$1 DAY").replace(/(\d+)h/, "$1 HR").replace(/(\d+)m$/, "$1 MIN").replace(/(\d+)s$/, "NOW").toUpperCase() }
 
     // ---------- project
@@ -64,6 +81,10 @@ Item {
     readonly property int activeAboard: active ? Number(active.aboard) : 0
     readonly property int loadSize: cap > 0 ? Math.min(cap, activeRemaining) : activeRemaining
     readonly property int loadsLeft: cap > 0 && activeRemaining > 0 ? Math.ceil(activeRemaining / cap) : 0
+    // v106 (Dec 12 testing): the last load of an item is often smaller than the hold. NEXT RUN makes
+    // the amount the headline then, so a full hold of tons the site can't take isn't bought.
+    readonly property bool shortLoad: active !== null && cap > 0 && activeRemaining > 0 && activeRemaining < cap
+    readonly property int buyNeed: Math.max(0, loadSize - activeAboard)
     readonly property bool cargoAboard: { for (var i = 0; i < req.length; i++) if (Number(req[i].aboard) > 0 && Number(req[i].remaining) > 0) return true; return false }
 
     // ---------- supply (WHERE TO BUY)
@@ -239,13 +260,23 @@ Item {
                     spacing: 4 * co.s
                     visible: co.hasProject
                     Text { text: "BUILDING  //  " + co.status; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: sBezel.fs * 0.8 }
-                    Text { width: parent.width; elide: Text.ElideRight; text: co.up(co.siteStation); color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: sBezel.fs * 1.45; font.letterSpacing: 1 * co.s }
+                    // v106: long names ("ORBITAL CONSTRUCTION SITE: SOME LONG NA...") wrap to two lines, a bit
+                    // smaller, breaking after the colon; the big % gives up the room. Short names unchanged.
+                    TextMetrics { id: stMet; text: co.up(co.siteStation); font.family: Theme.crtFont; font.pixelSize: sBezel.fs * 1.45; font.letterSpacing: 1 * co.s }
+                    Text {
+                        id: stName
+                        readonly property bool wrapped: stMet.advanceWidth > parent.width
+                        width: parent.width; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
+                        text: wrapped ? co.up(co.siteStation).replace(/:\s+/, ":\n") : co.up(co.siteStation)
+                        lineHeight: 0.95
+                        color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: sBezel.fs * (wrapped ? 1.2 : 1.45); font.letterSpacing: 1 * co.s
+                    }
                     Text { width: parent.width; elide: Text.ElideRight; text: co.up(co.siteSystem); color: Theme.phosphor; opacity: 0.8; font.family: Theme.crtFont; font.pixelSize: sBezel.fs * 0.9 }
-                    Item { width: 1; height: 6 * co.s }
+                    Item { width: 1; height: (stName.wrapped ? 2 : 6) * co.s }
                     Text {
                         textFormat: Text.StyledText
                         text: co.progress.toFixed(co.progress < 10 ? 1 : 0) + "<font size='4'>%</font>"
-                        color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: sBezel.fs * 4.2
+                        color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: sBezel.fs * (stName.wrapped ? 3.3 : 4.2)
                     }
                     BlockBar {
                         width: parent.width; height: sBezel.fs * 1.0
@@ -286,27 +317,46 @@ Item {
                 width: parent.width - 32 * co.s; height: parent.height - 66 * co.s
                 pad: 10 * co.s
                 readonly property real iw: width - pad * 2
-                readonly property real fs: Math.max(11, 20 * co.s)
+                readonly property real ih: height - pad * 2
+                // 2.1 (Lab v105): type grows with the panel, so tall panels aren't half empty (Dec 12 testing)
+                readonly property bool roomy: (ih - 12 * co.s) / 8.2 >= 11      // small windows drop the LAT / LON line
+                readonly property real fs: Math.max(10, Math.min(30 * co.s, (ih - 12 * co.s) / (roomy ? 8.2 : 7.0)))
                 Column {
                     x: 12 * co.s; y: 6 * co.s; width: nBezel.iw - 24 * co.s
-                    spacing: 3 * co.s
+                    spacing: Math.max(2, nBezel.fs * 0.22)
                     Text { width: parent.width; elide: Text.ElideRight
-                           text: co.active ? "HAUL " + co.up(co.activeName) + "  //  " + co.num(co.loadSize) + " T LOAD  //  " + co.num(co.loadsLeft) + (co.loadsLeft === 1 ? " LOAD LEFT" : " LOADS LEFT") : (co.hasProject ? "NOTHING LEFT TO HAUL" : "NO PROJECT")
-                           color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: nBezel.fs * 0.85 }
-                    Text { text: "BUY AT"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: nBezel.fs * 0.8 }
-                    Text { width: parent.width; elide: Text.ElideRight
-                           text: co.buyAt ? co.up(co.buyAt.station) : (co.active ? "PRESS FIND SUPPLY" : "-")
-                           color: co.buyAt ? Theme.ok : Theme.info; font.family: Theme.crtFont; font.pixelSize: nBezel.fs * 1.4 }
-                    Item { width: parent.width; height: nBezel.fs * 1.1
-                        Text { text: co.buyAt ? co.up(co.buyAt.system) + "  //  " + Number(co.buyAt.ly).toFixed(1) + " LY  //  PAD " + co.buyAt.pad : ""
-                               color: Theme.phosphor; opacity: 0.8; font.family: Theme.crtFont; font.pixelSize: nBezel.fs * 0.85 }
-                        Text { anchors.right: parent.right; text: co.buyAt ? (Number(co.buyAt.stock) < 0 ? "PLENTY" : co.num(co.buyAt.stock) + " T") : ""
-                               color: co.buyAt && Number(co.buyAt.stock) >= 0 && Number(co.buyAt.stock) < co.loadSize ? Theme.info : Theme.ok; font.family: Theme.crtFont; font.pixelSize: nBezel.fs * 0.95 } }
-                    Item { width: parent.width; height: nBezel.fs * 1.2
-                        Text { text: "ABOARD"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: nBezel.fs * 0.85 }
-                        Text { anchors.right: parent.right
-                               text: !co.active ? "-" : co.num(co.activeAboard) + " T  //  " + (co.activeAboard >= co.loadSize && co.loadSize > 0 ? "DELIVER" : (co.atSupply ? "BUY NOW" : "GO BUY"))
-                               color: Theme.info; font.family: Theme.crtFont; font.pixelSize: nBezel.fs } }
+                           text: co.shortLoad ? "LAST LOAD  //  NOT A FULL HOLD  //  " + co.num(co.activeRemaining) + " T " + co.up(co.activeName)
+                                 : co.active ? "HAUL " + co.up(co.activeName) + "  //  " + co.num(co.loadSize) + " T LOAD  //  " + co.num(co.loadsLeft) + (co.loadsLeft === 1 ? " LOAD LEFT" : " LOADS LEFT") : (co.hasProject ? "NOTHING LEFT TO HAUL" : "NO PROJECT")
+                           color: co.shortLoad ? Theme.info : Theme.phosphor; opacity: co.shortLoad ? 1.0 : 0.75; font.family: Theme.crtFont; font.pixelSize: nBezel.fs * 0.95 }
+                    Row { width: parent.width; spacing: nBezel.fs * 0.5
+                        Text { id: buyAtLbl; anchors.baseline: buyAtName.baseline
+                               readonly property bool shout: co.shortLoad && co.buyNeed > 0
+                               text: shout ? "BUY " + co.num(co.buyNeed) + " T AT" : "BUY AT"
+                               color: shout ? Theme.info : Theme.phosphor; opacity: shout ? 1.0 : 0.6; font.family: Theme.crtFont; font.pixelSize: nBezel.fs * (shout ? 1.5 : 0.9) }
+                        Text { id: buyAtName; width: parent.width - buyAtLbl.width - parent.spacing; elide: Text.ElideRight
+                               text: co.buyAt ? co.up(co.buyAt.station) : (co.active ? "PRESS FIND SUPPLY" : "-")
+                               color: co.buyAt ? Theme.ok : Theme.info; font.family: Theme.crtFont; font.pixelSize: nBezel.fs * 1.5 } }
+                    // 2.1 (Lab v105): what kind of place, which body, where on it, how far from the star
+                    Text { visible: co.buyAt !== null; width: parent.width; elide: Text.ElideRight
+                           text: co.placeLine(co.buyAt)
+                           color: co.buyAt && co.buyAt.where === "SURFACE" ? Theme.info : (co.buyAt && co.buyAt.kind ? Theme.phosphor : Theme.dimText)
+                           font.family: Theme.crtFont; font.pixelSize: nBezel.fs * 1.0 }
+                    Text { visible: nBezel.roomy && co.buyAt !== null && co.placeWhere(co.buyAt) !== ""; width: parent.width; elide: Text.ElideRight
+                           text: co.placeWhere(co.buyAt)
+                           color: Theme.info; opacity: 0.85; font.family: Theme.crtFont; font.pixelSize: nBezel.fs * 0.95 }
+                    Item { width: parent.width; height: nBezel.fs * 1.15
+                        Text { width: parent.width - nStock.width - nBezel.fs; elide: Text.ElideMiddle
+                               text: co.buyAt ? co.up(co.buyAt.system) + "  //  " + Number(co.buyAt.ly).toFixed(1) + " LY  //  PAD " + co.buyAt.pad : ""
+                               color: Theme.phosphor; opacity: 0.85; font.family: Theme.crtFont; font.pixelSize: nBezel.fs * 0.95 }
+                        Text { id: nStock; anchors.right: parent.right; text: co.buyAt ? (Number(co.buyAt.stock) < 0 ? "PLENTY" : co.num(co.buyAt.stock) + " T") : ""
+                               color: co.buyAt && Number(co.buyAt.stock) >= 0 && Number(co.buyAt.stock) < co.loadSize ? Theme.info : Theme.ok; font.family: Theme.crtFont; font.pixelSize: nBezel.fs * 1.0 } }
+                    Item { width: parent.width; height: nBezel.fs * 1.25
+                        Text { text: "ABOARD"; color: Theme.phosphor; opacity: 0.6; font.family: Theme.crtFont; font.pixelSize: nBezel.fs * 0.9; anchors.verticalCenter: parent.verticalCenter }
+                        Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                               text: !co.active ? "-"
+                                     : co.shortLoad ? co.num(co.activeAboard) + " OF " + co.num(co.loadSize) + " T  //  " + (co.activeAboard > co.loadSize ? co.num(co.activeAboard - co.loadSize) + " T EXTRA" : co.activeAboard >= co.loadSize ? "DELIVER" : (co.atSupply ? "BUY NOW" : "GO BUY"))
+                                     : co.num(co.activeAboard) + " T  //  " + (co.activeAboard >= co.loadSize && co.loadSize > 0 ? "DELIVER" : (co.atSupply ? "BUY NOW" : "GO BUY"))
+                               color: Theme.info; font.family: Theme.crtFont; font.pixelSize: nBezel.fs * 1.1 } }
                 }
             }
         }
@@ -500,8 +550,10 @@ Item {
                                         color: parent.picked ? Theme.t("#2a7dff9c") : Theme.t("#127dff9c"); border.color: parent.picked ? Theme.t("#807dff9c") : "transparent"; border.width: 1 }
                             Text { x: 4 * co.s; anchors.verticalCenter: parent.verticalCenter; width: parent.width * 0.24; elide: Text.ElideRight
                                    text: (parent.picked ? "> " : "  ") + co.up(modelData.station); color: parent.picked ? Theme.ok : Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: byList.fontSize }
-                            Text { x: parent.width * buying.cx[1]; width: parent.width * 0.17; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter
+                            Text { x: parent.width * buying.cx[1]; width: parent.width * 0.17 - (byTag.text !== "" ? byTag.width + 10 * co.s : 0); elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter
                                    text: co.up(modelData.system); color: Theme.phosphor; opacity: 0.85; font.family: Theme.crtFont; font.pixelSize: byList.fontSize }
+                            Text { id: byTag; x: parent.width * (buying.cx[1] + 0.17) - width; anchors.verticalCenter: parent.verticalCenter
+                                   text: co.placeTag(modelData); color: Theme.info; font.family: Theme.crtFont; font.pixelSize: byList.fontSize * 0.8 }
                             Text { x: parent.width * buying.cx[2] - width; anchors.verticalCenter: parent.verticalCenter
                                    text: Number(modelData.ly).toFixed(1); color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: byList.fontSize }
                             Text { x: parent.width * buying.cx[3] - width; anchors.verticalCenter: parent.verticalCenter
@@ -877,9 +929,22 @@ Item {
                 onActivated: bridge.requestCommand("launch")
                 onDenied: (r) => co.denied("LAUNCH UNAVAILABLE", r)
             }
+            // v106 (Dec 12 testing: "i use it, i'm sure other will too"): same key as on the Flight Deck
+            DeckKey {
+                id: clearKey
+                width: deck.keyW; height: deck.keyH
+                title: "CLEAR + JUMP"
+                readonly property bool run: co.bstate.indexOf("CLEAR STATION") === 0
+                legend: run ? bridge.bridgeMessage : "EXIT & ENGAGE FSD"
+                keyState: run ? "running" : (co.bindsReady ? "ready" : "unavailable")
+                unavailableReason: co.bindsReason
+                tooltip: "CLEAR THE STATION AND JUMP"; tooltipDetail: "LEAVES MASS LOCK, THEN ENGAGES THE FSD"
+                onActivated: bridge.requestCommand("clear")
+                onDenied: (r) => co.denied("CLEAR + JUMP UNAVAILABLE", r)
+            }
         }
         GroupLabel { x: dRow.x + plotBuy.x + (plotSite.x + plotSite.width - plotBuy.x) / 2 - width / 2; y: deck.keyY - height - 6 * co.s; text: "HAUL" }
-        GroupLabel { x: dRow.x + dockKey.x + (launchKey.x + launchKey.width - dockKey.x) / 2 - width / 2; y: deck.keyY - height - 6 * co.s; text: "FLIGHT" }
+        GroupLabel { x: dRow.x + dockKey.x + (clearKey.x + clearKey.width - dockKey.x) / 2 - width / 2; y: deck.keyY - height - 6 * co.s; text: "FLIGHT" }
         Item {
             x: deck.width - deck.cancelW - 40 * co.s; y: deck.keyY; width: deck.cancelW; height: deck.keyH
             Glow { target: ck; color: "#ff5040"; spread: 34 * co.s; radius: 8 * co.s; intensity: co.inControl ? 0.8 : 0 }

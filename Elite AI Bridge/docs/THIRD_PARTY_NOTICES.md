@@ -16,9 +16,6 @@ on to you. Elite AI Bridge is not affiliated with Supertone Inc.
 The interface uses the fonts DSEG7 Classic, Oswald, Saira Stencil One, Share Tech Mono and
 VT323 under the SIL Open Font License (see frontend/qml/skin/fonts/FONTS_LICENSE.txt and OFL.txt).
 
-The holiday turkey sound (frontend/sounds/gobble.wav) is "Turkey Gobble" by bod from
-SoundBible.com, released into the public domain, trimmed and levelled for the Bridge.
-
 Trade, market, supply and bounty hunting data come from community services: EDDN, EDData,
 Ardent Insight, EDSM and INTRA (Imperial Navy Intervention and Rescue). They are
 independent projects and are not affiliated with Elite AI Bridge.
@@ -29,3 +26,25 @@ user. OpenAI is a separate service provider.
 Elite Dangerous and related intellectual property are associated with Frontier
 Developments plc. Elite AI Bridge is an independent community project and is not
 affiliated with or endorsed by Frontier Developments plc.
+
+QR codes on Setup > ANY SCREEN are drawn with qrcode-generator 1.4.4
+(qml/skin/qrcode.js). "QR Code" is a registered trademark of DENSO WAVE INCORPORATED.
+
+MIT License
+
+Copyright (c) 2009 Kazuhiko Arase
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to deal in the Software without restriction,
+including without limitation the rights to use, copy, modify, merge, publish, distribute,
+sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or
+substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES
+OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

@@ -149,7 +149,7 @@ Window {
         lastUiPageHintSerial = serial
         if (introVisible) return
         var page = Number(bridge.uiPageHint)
-        if (page < 0 || page === 12 || page > 16) return
+        if (page < 0 || page === 12 || page > 17) return
         currentPage = page
         var workspace = String(bridge.uiWorkspaceHint || "").toLowerCase()
         if (page === 2) {
@@ -180,6 +180,7 @@ Window {
         if (page === 9) return "SETUP > DISPLAY"
         if (page === 10) return "SETUP > CONTROLS"
         if (page === 11) return "SETUP > AUTOMATION"
+        if (page === 17) return "SETUP > ANY SCREEN"
         var names = ["FLIGHT DECK","NAVIGATION","COMBAT","TRADE","COLONIZATION","COMMANDER","SETUP","SETUP","SETUP","SETUP","SETUP"]
         return (page >= 0 && page < names.length) ? names[page] : "FLIGHT DECK"
     }
@@ -472,6 +473,7 @@ Window {
         if (page === 8) return step === 0 ? setupStatusPage.checkTarget : (step === 1 ? setupStatusPage.sideTarget : setupStatusPage.deckTarget)
         if (page === 11) return step === 0 ? setupAutomationPage.dockTarget : (step === 1 ? setupAutomationPage.combatTarget : (step === 2 ? setupAutomationPage.aiTarget : setupAutomationPage.deckTarget))
         if (page === 9) return step === 0 ? setupDisplayPage.windowTarget : (step === 1 ? setupDisplayPage.fxTarget : (step === 2 ? setupDisplayPage.overlayTarget : setupDisplayPage.deckTarget))
+        if (page === 17) return [setupAnyScreenPage.screenTarget, setupAnyScreenPage.devicesTarget, setupAnyScreenPage.deckTarget][Math.max(0, Math.min(2, step))]
         if (page === 16) return [patchesPage.listTarget, patchesPage.cardTarget, patchesPage.deckTarget][Math.max(0, Math.min(2, step))]
         if (page === 15) return [missionsPage.lampsTarget, missionsPage.listTarget, missionsPage.cardTarget, missionsPage.sessionTarget, missionsPage.deckTarget][Math.max(0, Math.min(4, step))]
         if (page === 14) return [engineeringPage.modulesTarget, engineeringPage.engineersTarget, engineeringPage.matsTarget][Math.max(0, Math.min(2, step))]
@@ -1020,7 +1022,7 @@ Window {
     // intact so existing automation and AI routing do not need to change.
     Plate {
         id: setupSectionTabs
-        visible: root.currentPage === 6 || root.currentPage === 7 || root.currentPage === 8 || root.currentPage === 9 || root.currentPage === 10 || root.currentPage === 11
+        visible: root.currentPage === 6 || root.currentPage === 7 || root.currentPage === 8 || root.currentPage === 9 || root.currentPage === 10 || root.currentPage === 11 || root.currentPage === 17
         x: identity.x; y: identity.y+identity.height+root.gap
         width: identity.width; height: 88*root.scaleUnit
         screwSize: 11*root.scaleUnit
@@ -1034,11 +1036,13 @@ Window {
             width: parent.width - x - 22*root.scaleUnit; height: parent.height - 18*root.scaleUnit
             spacing: 10*root.scaleUnit
             Repeater {
-                // tasks in the order a new player meets them (setup-plan.md)
-                model: [["STATUS", "START HERE", 8], ["VOICE & AI", "TALK + ASSIST", 6], ["CONTROLS", "KEYS + PUSH TO TALK", 10],
-                        ["SOUND", "SPEAKERS + MIC", 7], ["AUTOMATION", "DONE FOR YOU", 11], ["DISPLAY", "SCREEN + OVERLAY", 9]]
+                // tasks in the order a new player meets them (setup-plan.md); v102: ANY SCREEN is its own tab
+                model: [["STATUS", "START HERE", 8], ["VOICE & AI", "TALK + ASSIST", 6], ["CONTROLS", "KEYS + PTT", 10],
+                        ["SOUND", "SPEAKERS + MIC", 7], ["AUTOMATION", "DONE FOR YOU", 11], ["DISPLAY", "SCREEN + OVERLAY", 9],
+                        ["ANY SCREEN", "TABLET + PHONE", 17]]
                 LitButton {
-                    width: (parent.width - parent.spacing*5)/6; height: parent.height
+                    width: (parent.width - parent.spacing*6)/7; height: parent.height
+                    fitTitle: true
                     title: modelData[0]; sub: modelData[1]
                     on: root.currentPage === modelData[2]
                     onActivated: root.currentPage = modelData[2]
@@ -1224,6 +1228,20 @@ Window {
             onDenied: (title, reason) => root.showDeckNotice(title, reason)
             onNotice: (title, detail, level) => root.showDeckNotice(title, detail, level)
         }
+    }
+
+    // SETUP > ANY SCREEN (page 17, v102): the command deck on other devices. Was a panel on Display.
+    AnyScreenPanel {
+        id: setupAnyScreenPage
+        objectName: "setupAnyScreenPage"
+        visible: root.currentPage === 17
+        x: identity.x
+        y: setupSectionTabs.y + setupSectionTabs.height + root.gap
+        width: identity.width
+        height: root.height - y - root.m
+        app: root
+        onDenied: (title, reason) => root.showDeckNotice(title, reason)
+        onNotice: (title, detail, level) => root.showDeckNotice(title, detail, level)
     }
 
     // SETUP > AUTOMATION (page 11): everything the Bridge does on its own.
