@@ -29,23 +29,16 @@ Item {
     function num(v) { return Math.round(Number(v) || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",") }
     function ageColor(h) { return h < 0 ? Theme.dimText : (h < 1 ? Theme.ok : (h < 12 ? Theme.phosphor : (h < 24 ? Theme.info : Theme.bad))) }
     // 2.1 (Lab v105): what kind of place a supply station is, and which body it's on
-    function placeLine(r) {
-        if (!r) return ""
-        var bits = []
-        if (r.kind) bits.push(String(r.kind))
-        if (r.body) bits.push((r.where === "SURFACE" ? "ON " : "AT ") + up(r.body))
-        return bits.length ? bits.join("  //  ") : "TYPE AND BODY NOT KNOWN YET"
-    }
-    function placeWhere(r) {
-        if (!r) return ""
-        var bits = []
-        if (r.lat !== null && r.lat !== undefined && r.lon !== null && r.lon !== undefined)
-            bits.push("LAT " + Number(r.lat).toFixed(2) + "  LON " + Number(r.lon).toFixed(2))
-        if (Number(r.ls) >= 0) bits.push(num(r.ls) + " LS FROM THE STAR")
-        return bits.join("  //  ")
-    }
     function placeTag(r) { return !r ? "" : (r.where === "SURFACE" ? "SURFACE" : (r.where === "CARRIER" ? "CARRIER" : "")) }
-    function ageText(a) { a = String(a || "?"); return a.replace(/(\d+)d/, "$1 DAY").replace(/(\d+)h/, "$1 HR").replace(/(\d+)m$/, "$1 MIN").replace(/(\d+)s$/, "NOW").toUpperCase() }
+    // v141 : only the biggest unit, so the UPDATED column fits ("5 DAYS", not "5 DAY 18 HR")
+    function ageText(a) {
+        a = String(a || "?")
+        var d = a.match(/(\d+)d/); if (d) return d[1] + (d[1] === "1" ? " DAY" : " DAYS")
+        var h = a.match(/(\d+)h/); if (h) return h[1] + " HR"
+        var m = a.match(/(\d+)m/); if (m) return m[1] + " MIN"
+        if (/\d+s/.test(a)) return "NOW"
+        return a.toUpperCase()
+    }
 
     // ---------- project
     readonly property bool hasProject: bridge.colonizationHasProject
@@ -71,17 +64,38 @@ Item {
         req = open.concat(done)
     }
     property string pickedName: ""
+    // v115 (the simple screen shouldn't need setting up on the full page first): with
+    // nothing picked, cargo already aboard comes first, then the item with the most left.
     readonly property var active: {
         for (var i = 0; i < req.length; i++) if (pickedName !== "" && String(req[i].name) === pickedName && Number(req[i].remaining) > 0) return req[i]
+        var best = null
+        for (var k = 0; k < req.length; k++)
+            if (Number(req[k].remaining) > 0 && Number(req[k].aboard) > 0 && (best === null || Number(req[k].aboard) > Number(best.aboard))) best = req[k]
+        if (best !== null) return best
         for (var j = 0; j < req.length; j++) if (Number(req[j].remaining) > 0) return req[j]
         return null
+    }
+    // v115: step through what the site still needs, and through the stations the search found
+    readonly property var openItems: { var o = []; for (var i = 0; i < req.length; i++) if (Number(req[i].remaining) > 0) o.push(req[i]); return o }
+    readonly property int itemPos: { for (var i = 0; i < openItems.length; i++) if (String(openItems[i].name) === activeName) return i; return -1 }
+    // v187 : NEXT ITEM shows the SHOPPING LIST, NEXT STOP shows WHERE TO BUY, so the list on the
+    // right matches the key you pressed
+    function nextItem() {
+        screen = 0
+        if (openItems.length < 2) return
+        pickedName = String(openItems[(itemPos + 1) % openItems.length].name)
+    }
+    function nextStop() {
+        screen = 1
+        if (!supplyMatches || stopList.length < 2) return
+        supplySel = stopList[(stopPos + 1) % stopList.length]
     }
     readonly property string activeName: active ? String(active.name) : ""
     readonly property int activeRemaining: active ? Number(active.remaining) : 0
     readonly property int activeAboard: active ? Number(active.aboard) : 0
     readonly property int loadSize: cap > 0 ? Math.min(cap, activeRemaining) : activeRemaining
     readonly property int loadsLeft: cap > 0 && activeRemaining > 0 ? Math.ceil(activeRemaining / cap) : 0
-    // v106 (Dec 12 testing): the last load of an item is often smaller than the hold. NEXT RUN makes
+    // v106 (Dec 12): the last load of an item is often smaller than the hold. NEXT RUN makes
     // the amount the headline then, so a full hold of tons the site can't take isn't bought.
     readonly property bool shortLoad: active !== null && cap > 0 && activeRemaining > 0 && activeRemaining < cap
     readonly property int buyNeed: Math.max(0, loadSize - activeAboard)
@@ -97,27 +111,57 @@ Item {
         if (k === supplyKey) return
         supplyKey = k
         supply = liveSupply
-        // nearest suitable: large pad and enough stock for one load, else the nearest
-        var pick = supply.length > 0 ? 0 : -1
+        // v116: docked at a station on the list = that's the pick. Otherwise the nearest pad your ship
+        // fits (v186; was large pads only) with enough stock for one load, then the nearest unknown pad ("?")
+        // with enough, else the nearest.
+        var here = dockedSupplyIndexIn(supply)
+        if (here >= 0) { supplySel = here; return }
+        var pick = supply.length > 0 ? 0 : -1, unknown = -1
         for (var i = 0; i < supply.length; i++) {
-            if (String(supply[i].pad) === "L" && (Number(supply[i].stock) < 0 || Number(supply[i].stock) >= loadSize)) { pick = i; break }
+            if (!enoughStock(supply[i])) continue
+            if (fitsShip(supply[i]) === 1) { pick = i; unknown = -2; break }
+            if (unknown === -1 && fitsShip(supply[i]) === -1) unknown = i
         }
-        supplySel = pick
+        supplySel = unknown >= 0 ? unknown : pick
     }
+    // v186: 1 fits your ship, 0 pad too small, -1 unknown. Older rows without "fits": large pad only.
+    function fitsShip(r) { if (r.fits !== undefined) return Number(r.fits); var p = String(r.pad); return p === "L" ? 1 : (p === "?" ? -1 : 0) }
+    function enoughStock(r) { return Number(r.stock) < 0 || Number(r.stock) >= loadSize }
+    function dockedSupplyIndexIn(rows) {
+        if (!docked || !supplyMatches) return -1
+        for (var i = 0; i < rows.length; i++) if (norm(rows[i].station) === norm(bridge.station)) return i
+        return -1
+    }
+    // v116 ("i manually went to pickup 1 ... the simple screen is telling me to go to the #2
+    // spot, but i'm clearly sitting at the #1 spot"): docking at a listed station picks it
+    readonly property int dockedSupplyIndex: { var x = supply; return dockedSupplyIndexIn(x) }
+    onDockedSupplyIndexChanged: if (dockedSupplyIndex >= 0) supplySel = dockedSupplyIndex
+    // v116: NEXT STOP only steps through stations that can fill the load (pad fits your ship or unknown, enough
+    // stock), nearest first. If none fit, all of them. The picked one always counts.
+    readonly property var stopList: {
+        var out = [], all = []
+        for (var i = 0; i < supply.length; i++) {
+            all.push(i)
+            if (i === supplySel || (fitsShip(supply[i]) !== 0 && enoughStock(supply[i]))) out.push(i)
+        }
+        return out.length > 1 ? out : all
+    }
+    readonly property int stopPos: stopList.indexOf(supplySel)
     readonly property string supplyFor: String(bridge.colonizationSupplyCommodity || "")
     readonly property bool supplyMatches: supplyFor !== "" && norm(supplyFor) === norm(activeName)
     readonly property var buyAt: supplyMatches && supplySel >= 0 && supplySel < supply.length ? supply[supplySel] : null
     readonly property bool atSupply: buyAt !== null && docked && norm(bridge.station) === norm(buyAt.station)
     readonly property bool searching: bridge.colonizationSupplyBusy
     // plot keys: the backend says "you're already in X" out loud; show it here too
-    function plotTo(sys) {
+    function plotTo(sys, station, purpose) {
         if (norm(sys) !== "" && norm(sys) === norm(bridge.system)) notice("ALREADY HERE", "YOU'RE ALREADY IN " + up(sys), "info")
-        bridge.plotRoute(sys)
+        if (station && bridge.plotRouteFor) bridge.plotRouteFor(sys, String(station), String(purpose || ""))   // v146: voice names the station
+        else bridge.plotRoute(sys)
     }
-    function findSupply() {
+    function findSupply(auto) {
         if (activeName === "") return
         bridge.findColonySupply(activeName, Math.max(1, loadSize))
-        screen = 1
+        if (!auto) screen = 1          // v116: the NEXT STEP screen's own search leaves the list where it was
     }
 
     // ---------- deliveries: "10:39 PM  Steel +64 t • Station / System"
@@ -126,6 +170,10 @@ Item {
         return m ? { time: m[1], name: m[2], tons: m[3] } : null
     }
     readonly property var liveLog: bridge.colonizationLogRows || []
+    // v107: the last stop's deliveries, for the SIMPLE mode DELIVERED card (shown about 25 s)
+    property var deliveredItems: []
+    property bool deliveryFresh: false
+    Timer { id: deliveryTimer; interval: 25000; onTriggered: co.deliveryFresh = false }
     property var logRows: []
     property string logKey: ""
     property bool logPrimed: false
@@ -138,10 +186,20 @@ Item {
         // a new delivery arrived: play the delivery animation once
         if (logPrimed && logRows.length > 0 && String(logRows[0].kind) === "DELIVERY" && String(logRows[0].text) !== firstOld) {
             var d = parseDelivery(logRows[0].text)
-            if (d) site.deliver("+" + d.tons + " T " + up(d.name))
+            if (d) {
+                site.deliver("+" + d.tons + " T " + up(d.name))
+                // v107 SIMPLE mode: one DELIVERED card per stop, items of the same stop add up
+                var items = deliveryFresh ? deliveredItems.slice() : []
+                items.push({ name: d.name, tons: Number(String(d.tons).replace(/,/g, "")) || 0 })
+                deliveredItems = items
+                deliveryFresh = true
+                deliveryTimer.restart()
+            }
         }
-        logPrimed = true
     }
+    // v107: the delivery list arrives in steps when the Bridge starts; only changes after it has
+    // settled count as new deliveries (stops a startup delivery animation / DELIVERED card)
+    Timer { interval: 6000; running: true; onTriggered: co.logPrimed = true }
 
     // ---------- projects
     readonly property var projects: bridge.colonizationProjectRows || []
@@ -194,7 +252,7 @@ Item {
         screwSize: 11 * co.s
         Text {
             x: 26 * co.s; anchors.verticalCenter: parent.verticalCenter
-            text: "VIEW"; color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(8, 13 * co.s); font.letterSpacing: 3 * co.s
+            text: "VIEW"; color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(12, 13 * co.s); font.letterSpacing: 3 * co.s
         }
         Row {
             id: views
@@ -213,7 +271,7 @@ Item {
         StatusPanel {
             id: annun
             x: views.x + views.width + 30 * co.s; y: 6 * co.s
-            width: viewStrip.width - x - 22 * co.s; height: co.stripH - 12 * co.s
+            width: parent.width - x - 24 * co.s; height: co.stripH - 12 * co.s
             items: [
                 ["AT BUILD SITE", co.atSite ? "a" : ""],
                 ["AT SUPPLY STOP", co.atSupply ? "a" : ""],
@@ -234,129 +292,78 @@ Item {
         readonly property real leftW: width * 0.495
         readonly property real topH: height * 0.635
 
-        // ---------------------------------------------------- CONSTRUCTION SITE (cool factor)
+        // ---------------------------------------------------- NEXT STEP (v116: what to do now, big)
         Plate {
-            id: sitePanel
+            id: stepPanel
             x: 0; y: 0; width: projectView.leftW; height: projectView.topH
             screwSize: 13 * co.s
+            Dymo { x: 26 * co.s; y: 14 * co.s; text: "NEXT STEP" }
+            ColonyNextStep {
+                id: nextStep
+                objectName: "colonyNextStep"
+                x: 16 * co.s; y: 50 * co.s
+                width: parent.width - 32 * co.s; height: parent.height - 66 * co.s
+                co: co
+            }
+        }
+
+        // ---------------------------------------------------- SITE (v116: moved down from the top left)
+        Plate {
+            id: sitePanel
+            x: 0; y: projectView.topH + co.g; width: projectView.leftW * 0.58; height: projectView.height - y
+            screwSize: 12 * co.s
             Dymo { x: 26 * co.s; y: 14 * co.s; text: "CONSTRUCTION SITE" }
             Bezel {
                 id: sBezel
                 x: 16 * co.s; y: 50 * co.s
                 width: parent.width - 32 * co.s; height: parent.height - 66 * co.s
-                pad: 12 * co.s
+                pad: 10 * co.s
                 readonly property real iw: width - pad * 2
                 readonly property real ih: height - pad * 2
-                readonly property real fs: Math.max(11, 22 * co.s)
-
+                readonly property real fs: Math.max(Theme.minCrt, Math.min(24 * co.s, ih / 9.2))
+                // v121: short panel -> smaller % line, no LOADS row, no pace line (the NEXT STEP screen covers those)
+                readonly property bool compact: ih < fs * 10
+                readonly property bool tiny: ih < fs * 7.5
                 SiteWire {
                     id: site
-                    x: 0; y: 0; width: sBezel.iw * 0.47; height: sBezel.ih
+                    x: 0; y: 0; width: sBezel.iw * 0.34; height: sBezel.ih
                     progress: co.progress / 100
                     present: co.hasProject
                 }
                 Column {
-                    x: sBezel.iw * 0.5; y: 12 * co.s; width: sBezel.iw * 0.48
-                    spacing: 4 * co.s
+                    x: sBezel.iw * 0.37; y: 4 * co.s; width: sBezel.iw * 0.61
+                    spacing: Math.max(1, sBezel.fs * 0.12)
                     visible: co.hasProject
-                    Text { text: "BUILDING  //  " + co.status; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: sBezel.fs * 0.8 }
-                    // v106: long names ("ORBITAL CONSTRUCTION SITE: SOME LONG NA...") wrap to two lines, a bit
-                    // smaller, breaking after the colon; the big % gives up the room. Short names unchanged.
-                    TextMetrics { id: stMet; text: co.up(co.siteStation); font.family: Theme.crtFont; font.pixelSize: sBezel.fs * 1.45; font.letterSpacing: 1 * co.s }
-                    Text {
-                        id: stName
-                        readonly property bool wrapped: stMet.advanceWidth > parent.width
-                        width: parent.width; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
-                        text: wrapped ? co.up(co.siteStation).replace(/:\s+/, ":\n") : co.up(co.siteStation)
-                        lineHeight: 0.95
-                        color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: sBezel.fs * (wrapped ? 1.2 : 1.45); font.letterSpacing: 1 * co.s
-                    }
-                    Text { width: parent.width; elide: Text.ElideRight; text: co.up(co.siteSystem); color: Theme.phosphor; opacity: 0.8; font.family: Theme.crtFont; font.pixelSize: sBezel.fs * 0.9 }
-                    Item { width: 1; height: (stName.wrapped ? 2 : 6) * co.s }
-                    Text {
-                        textFormat: Text.StyledText
-                        text: co.progress.toFixed(co.progress < 10 ? 1 : 0) + "<font size='4'>%</font>"
-                        color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: sBezel.fs * (stName.wrapped ? 3.3 : 4.2)
-                    }
-                    BlockBar {
-                        width: parent.width; height: sBezel.fs * 1.0
-                        value: co.progress / 100
-                    }
-                    Item { width: 1; height: 8 * co.s }
+                    Text { width: parent.width; elide: Text.ElideRight; text: co.up(co.siteStation); color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: sBezel.fs * 1.05 }
+                    Text { visible: !sBezel.tiny; width: parent.width; elide: Text.ElideRight; text: co.up(co.siteSystem) + "  //  " + co.status; color: Theme.phosphor; opacity: 0.8; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, sBezel.fs * 0.85) }
+                    Item { width: parent.width; height: sBezel.fs * (sBezel.compact ? 1.7 : 2.3)
+                        Text { id: pct; anchors.verticalCenter: parent.verticalCenter
+                               textFormat: Text.StyledText
+                               text: co.progress.toFixed(1) + "<font size='3'>%</font>"   // v170: same as NEXT STEP (one decimal)
+                               color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: sBezel.fs * (sBezel.compact ? 1.6 : 2.2) }
+                        BlockBar { anchors.left: pct.right; anchors.leftMargin: sBezel.fs * 0.6; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                   height: sBezel.fs * 0.9; value: co.progress / 100 } }
                     Repeater {
                         model: [
                             ["LEFT TO HAUL", co.num(bridge.colonizationRemainingTotal) + " T"],
                             ["LOADS" + (co.cap > 0 ? " (" + co.num(co.cap) + " T)" : ""), co.cap > 0 ? "≈ " + co.num(bridge.colonizationProjectLoads) : "-"],
                             ["ITEMS DONE", bridge.colonizationCompleteCount + " OF " + (bridge.colonizationCompleteCount + bridge.colonizationIncompleteCount)]
                         ]
-                        Item { width: parent.width; height: sBezel.fs * 1.2
-                            Text { text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: sBezel.fs }
-                            Text { anchors.right: parent.right; text: modelData[1]; color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: sBezel.fs } }
+                        Item { width: parent.width; height: visible ? sBezel.fs * 1.15 : 0
+                            visible: !(sBezel.compact && index === 1)
+                            required property var modelData
+                            required property int index
+                            Text { text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, sBezel.fs * 0.9) }
+                            Text { anchors.right: parent.right; text: modelData[1]; color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, sBezel.fs * 0.9) } }
                     }
-                    Text { width: parent.width; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
-                           text: "YOUR PACE  //  " + co.up(bridge.colonizationPaceText); color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: sBezel.fs * 0.8 }
+                    Text { visible: !sBezel.compact; width: parent.width; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
+                           text: "YOUR PACE  //  " + co.up(bridge.colonizationPaceText); color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, sBezel.fs * 0.72) }
                 }
                 Text {
                     visible: !co.hasProject
-                    x: sBezel.iw * 0.5; y: sBezel.ih * 0.32; width: sBezel.iw * 0.46; wrapMode: Text.WordWrap
-                    text: "NO PROJECT YET // DOCK AT A CONSTRUCTION SITE AND THE BRIDGE PICKS IT UP FROM THE JOURNAL"
-                    color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: sBezel.fs * 1.05
-                }
-            }
-        }
-
-        // ---------------------------------------------------- NEXT RUN
-        Plate {
-            id: nextPanel
-            x: 0; y: projectView.topH + co.g; width: projectView.leftW * 0.58; height: projectView.height - y
-            screwSize: 12 * co.s
-            Dymo { x: 26 * co.s; y: 14 * co.s; text: "NEXT RUN" }
-            Bezel {
-                id: nBezel
-                x: 16 * co.s; y: 50 * co.s
-                width: parent.width - 32 * co.s; height: parent.height - 66 * co.s
-                pad: 10 * co.s
-                readonly property real iw: width - pad * 2
-                readonly property real ih: height - pad * 2
-                // 2.1 (Lab v105): type grows with the panel, so tall panels aren't half empty (Dec 12 testing)
-                readonly property bool roomy: (ih - 12 * co.s) / 8.2 >= 11      // small windows drop the LAT / LON line
-                readonly property real fs: Math.max(10, Math.min(30 * co.s, (ih - 12 * co.s) / (roomy ? 8.2 : 7.0)))
-                Column {
-                    x: 12 * co.s; y: 6 * co.s; width: nBezel.iw - 24 * co.s
-                    spacing: Math.max(2, nBezel.fs * 0.22)
-                    Text { width: parent.width; elide: Text.ElideRight
-                           text: co.shortLoad ? "LAST LOAD  //  NOT A FULL HOLD  //  " + co.num(co.activeRemaining) + " T " + co.up(co.activeName)
-                                 : co.active ? "HAUL " + co.up(co.activeName) + "  //  " + co.num(co.loadSize) + " T LOAD  //  " + co.num(co.loadsLeft) + (co.loadsLeft === 1 ? " LOAD LEFT" : " LOADS LEFT") : (co.hasProject ? "NOTHING LEFT TO HAUL" : "NO PROJECT")
-                           color: co.shortLoad ? Theme.info : Theme.phosphor; opacity: co.shortLoad ? 1.0 : 0.75; font.family: Theme.crtFont; font.pixelSize: nBezel.fs * 0.95 }
-                    Row { width: parent.width; spacing: nBezel.fs * 0.5
-                        Text { id: buyAtLbl; anchors.baseline: buyAtName.baseline
-                               readonly property bool shout: co.shortLoad && co.buyNeed > 0
-                               text: shout ? "BUY " + co.num(co.buyNeed) + " T AT" : "BUY AT"
-                               color: shout ? Theme.info : Theme.phosphor; opacity: shout ? 1.0 : 0.6; font.family: Theme.crtFont; font.pixelSize: nBezel.fs * (shout ? 1.5 : 0.9) }
-                        Text { id: buyAtName; width: parent.width - buyAtLbl.width - parent.spacing; elide: Text.ElideRight
-                               text: co.buyAt ? co.up(co.buyAt.station) : (co.active ? "PRESS FIND SUPPLY" : "-")
-                               color: co.buyAt ? Theme.ok : Theme.info; font.family: Theme.crtFont; font.pixelSize: nBezel.fs * 1.5 } }
-                    // 2.1 (Lab v105): what kind of place, which body, where on it, how far from the star
-                    Text { visible: co.buyAt !== null; width: parent.width; elide: Text.ElideRight
-                           text: co.placeLine(co.buyAt)
-                           color: co.buyAt && co.buyAt.where === "SURFACE" ? Theme.info : (co.buyAt && co.buyAt.kind ? Theme.phosphor : Theme.dimText)
-                           font.family: Theme.crtFont; font.pixelSize: nBezel.fs * 1.0 }
-                    Text { visible: nBezel.roomy && co.buyAt !== null && co.placeWhere(co.buyAt) !== ""; width: parent.width; elide: Text.ElideRight
-                           text: co.placeWhere(co.buyAt)
-                           color: Theme.info; opacity: 0.85; font.family: Theme.crtFont; font.pixelSize: nBezel.fs * 0.95 }
-                    Item { width: parent.width; height: nBezel.fs * 1.15
-                        Text { width: parent.width - nStock.width - nBezel.fs; elide: Text.ElideMiddle
-                               text: co.buyAt ? co.up(co.buyAt.system) + "  //  " + Number(co.buyAt.ly).toFixed(1) + " LY  //  PAD " + co.buyAt.pad : ""
-                               color: Theme.phosphor; opacity: 0.85; font.family: Theme.crtFont; font.pixelSize: nBezel.fs * 0.95 }
-                        Text { id: nStock; anchors.right: parent.right; text: co.buyAt ? (Number(co.buyAt.stock) < 0 ? "PLENTY" : co.num(co.buyAt.stock) + " T") : ""
-                               color: co.buyAt && Number(co.buyAt.stock) >= 0 && Number(co.buyAt.stock) < co.loadSize ? Theme.info : Theme.ok; font.family: Theme.crtFont; font.pixelSize: nBezel.fs * 1.0 } }
-                    Item { width: parent.width; height: nBezel.fs * 1.25
-                        Text { text: "ABOARD"; color: Theme.phosphor; opacity: 0.6; font.family: Theme.crtFont; font.pixelSize: nBezel.fs * 0.9; anchors.verticalCenter: parent.verticalCenter }
-                        Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                               text: !co.active ? "-"
-                                     : co.shortLoad ? co.num(co.activeAboard) + " OF " + co.num(co.loadSize) + " T  //  " + (co.activeAboard > co.loadSize ? co.num(co.activeAboard - co.loadSize) + " T EXTRA" : co.activeAboard >= co.loadSize ? "DELIVER" : (co.atSupply ? "BUY NOW" : "GO BUY"))
-                                     : co.num(co.activeAboard) + " T  //  " + (co.activeAboard >= co.loadSize && co.loadSize > 0 ? "DELIVER" : (co.atSupply ? "BUY NOW" : "GO BUY"))
-                               color: Theme.info; font.family: Theme.crtFont; font.pixelSize: nBezel.fs * 1.1 } }
+                    x: sBezel.iw * 0.37; y: sBezel.ih * 0.25; width: sBezel.iw * 0.6; wrapMode: Text.WordWrap
+                    text: "NO PROJECT YET // DOCK AT YOUR BUILD SITE ONCE AND THE BRIDGE PICKS IT UP FROM THE JOURNAL"
+                    color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, sBezel.fs * 0.95)
                 }
             }
         }
@@ -364,7 +371,7 @@ Item {
         // ---------------------------------------------------- DELIVERIES
         Plate {
             id: logPanel
-            x: nextPanel.width + co.g; y: nextPanel.y; width: projectView.leftW - x; height: nextPanel.height
+            x: sitePanel.width + co.g; y: sitePanel.y; width: projectView.leftW - x; height: sitePanel.height
             screwSize: 12 * co.s
             Dymo { x: 26 * co.s; y: 14 * co.s; text: "DELIVERIES" }
             Bezel {
@@ -374,7 +381,10 @@ Item {
                 pad: 10 * co.s
                 readonly property real iw: width - pad * 2
                 readonly property real ih: height - pad * 2
-                readonly property real fs: Math.max(10, 19 * co.s)
+                readonly property real fs: Theme.crt(19)
+                TextMetrics { id: lMet; font.family: Theme.crtFont; font.pixelSize: lBezel.fs; text: "0000000000" }
+                readonly property real cw: lMet.advanceWidth / 10
+                readonly property bool twoLine: iw < cw * 30      // v121: narrow -> time and tons on top, the item under them
                 PhosphorList {
                     id: dlist
                     x: 8 * co.s; y: 4 * co.s; width: lBezel.iw - 16 * co.s; height: lBezel.ih - 8 * co.s
@@ -385,14 +395,18 @@ Item {
                         required property var modelData
                         required property int index
                         width: dlist.list.width - (dlist.overflow ? 0 : 22 * co.s)
-                        height: dlist.fontSize * 1.3
+                        height: dlist.fontSize * (lBezel.twoLine ? 2.45 : 1.3)
                         readonly property var d: co.parseDelivery(modelData.text)
-                        Text { visible: parent.d !== null; text: parent.d ? co.up(parent.d.time) : ""; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: dlist.fontSize; anchors.verticalCenter: parent.verticalCenter }
-                        Text { visible: parent.d !== null; x: parent.width * 0.3; text: parent.d ? "+" + parent.d.tons + " T" : ""; color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: dlist.fontSize; anchors.verticalCenter: parent.verticalCenter }
-                        Text { visible: parent.d !== null; x: parent.width * 0.55; width: parent.width * 0.45; elide: Text.ElideRight; text: parent.d ? co.up(parent.d.name) : ""
-                               color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: dlist.fontSize; anchors.verticalCenter: parent.verticalCenter }
+                        readonly property real lineY: lBezel.twoLine ? dlist.fontSize * 0.1 : (height - dlist.fontSize * 1.2) / 2
+                        Text { visible: parent.d !== null; y: parent.lineY; text: parent.d ? co.up(parent.d.time) : ""; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: dlist.fontSize }
+                        Text { visible: parent.d !== null; y: parent.lineY; x: lBezel.twoLine ? parent.width - width : Math.max(parent.width * 0.3, lBezel.cw * 9)
+                               text: parent.d ? "+" + parent.d.tons + " T" : ""; color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: dlist.fontSize }
+                        Text { visible: parent.d !== null
+                               x: lBezel.twoLine ? 0 : Math.max(parent.width * 0.55, lBezel.cw * 17.5); y: lBezel.twoLine ? dlist.fontSize * 1.2 : parent.lineY
+                               width: parent.width - x; elide: Text.ElideRight; text: parent.d ? co.up(parent.d.name) : ""
+                               color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: dlist.fontSize }
                         Text { visible: parent.d === null; width: parent.width; elide: Text.ElideRight; text: co.up(modelData.text)
-                               color: String(modelData.kind) === "CLAIM" ? Theme.info : Theme.dimText; font.family: Theme.crtFont; font.pixelSize: dlist.fontSize * 0.9; anchors.verticalCenter: parent.verticalCenter }
+                               color: String(modelData.kind) === "CLAIM" ? Theme.info : Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, dlist.fontSize * 0.9); anchors.verticalCenter: parent.verticalCenter }
                     }
                 }
                 Text {
@@ -427,8 +441,9 @@ Item {
             }
             Text {
                 anchors.left: screens.right; anchors.leftMargin: 18 * co.s; anchors.verticalCenter: screens.verticalCenter
+                width: Math.max(0, parent.width - x - 30 * co.s); elide: Text.ElideRight; visible: width > 120 * co.s
                 text: "SAME SCREEN // FIND SUPPLY SWITCHES IT HERE"; color: Theme.plateText; opacity: 0.75
-                font.family: Theme.labelFont; font.pixelSize: Math.max(8, 12 * co.s); font.letterSpacing: 1.5 * co.s
+                font.family: Theme.labelFont; font.pixelSize: Math.max(12, 12 * co.s); font.letterSpacing: 1.5 * co.s
             }
             Bezel {
                 id: mBezel
@@ -437,7 +452,8 @@ Item {
                 pad: 12 * co.s
                 readonly property real iw: width - pad * 2
                 readonly property real ih: height - pad * 2
-                readonly property real fs: Math.max(11, 22 * co.s)
+                // v121: rows fill the panel (room for 14 materials, a typical site) and stay inside the width; never below the floor
+                readonly property real fs: Math.max(Theme.crt(22), Math.min(Theme.crt(32, 26), (ih - 80 * co.s) / (Math.max(14, co.screen === 1 ? 14 : co.req.length) * 1.35), iw / 34))
 
                 // ---------- SHOPPING LIST
                 Item {
@@ -445,19 +461,27 @@ Item {
                     anchors.fill: parent
                     visible: co.screen === 0
                     // columns: commodity | still needed (r) | loads (r) | progress bar | % (r) | aboard (r)
-                    readonly property var cx: [0.0, 0.42, 0.52, 0.55, 0.86, 1.0]
+                    // v121: number columns sized by characters, the name and the bar share what is left
+                    TextMetrics { id: shMet; font.family: Theme.crtFont; font.pixelSize: mBezel.fs; text: "0000000000" }
+                    readonly property real cw: shMet.advanceWidth / 10
+                    readonly property var cx: {
+                        var w = Math.max(1, mBezel.iw - 66 * co.s), need = cw * 10, loads = cw * 6, pct = cw * 6, aboard = cw * 9
+                        var rest = Math.max(0, w - need - loads - pct - aboard)
+                        var name = rest * 0.55
+                        return [0.0, (name + need) / w, (name + need + loads) / w, (name + need + loads + cw) / w, (w - aboard) / w, 1.0]
+                    }
                     Text {
                         x: 20 * co.s; y: 10 * co.s; width: mBezel.iw * 0.7; elide: Text.ElideRight
                         text: co.hasProject ? co.req.length + " MATERIALS  //  BIGGEST FIRST  //  CLICK ONE TO HAUL IT NEXT" : "NO PROJECT"
-                        color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: mBezel.fs * 0.85
+                        color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, mBezel.fs * 0.85)
                     }
                     Item {
                         id: shHead
-                        x: 20 * co.s; y: 44 * co.s; width: mBezel.iw - 40 * co.s - 26 * co.s; height: mBezel.fs
+                        x: 20 * co.s; y: Math.max(44 * co.s, mBezel.fs * 1.5); width: mBezel.iw - 40 * co.s - 26 * co.s; height: mBezel.fs
                         Repeater {
                             model: [["COMMODITY", 0, 0], ["STILL NEEDED", 1, 1], ["LOADS", 2, 1], ["PROGRESS", 3, 0], ["ABOARD", 5, 1]]
                             Text { x: modelData[2] === 0 ? shHead.width * shopping.cx[modelData[1]] : shHead.width * shopping.cx[modelData[1]] - width
-                                   text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: mBezel.fs * 0.72 }
+                                   text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, mBezel.fs * 0.72) }
                         }
                     }
                     PhosphorList {
@@ -477,7 +501,7 @@ Item {
                             opacity: done ? 0.45 : 1
                             Rectangle { anchors.fill: parent; visible: parent.picked || shPress.containsMouse
                                         color: parent.picked ? Theme.t("#2a7dff9c") : Theme.t("#127dff9c"); border.color: parent.picked ? Theme.t("#807dff9c") : "transparent"; border.width: 1 }
-                            Text { x: 4 * co.s; anchors.verticalCenter: parent.verticalCenter; width: parent.width * 0.4; elide: Text.ElideRight
+                            Text { x: 4 * co.s; anchors.verticalCenter: parent.verticalCenter; width: parent.width * shopping.cx[1] - shopping.cw * 9.5; elide: Text.ElideRight
                                    text: (parent.picked ? "> " : "  ") + co.up(modelData.name); color: parent.picked ? Theme.ok : Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: shList.fontSize }
                             Text { x: parent.width * shopping.cx[1] - width; anchors.verticalCenter: parent.verticalCenter
                                    text: parent.done ? "DONE" : co.num(modelData.remaining) + " T"; color: parent.done ? Theme.ok : Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: shList.fontSize }
@@ -485,12 +509,12 @@ Item {
                                    text: parent.done || co.cap <= 0 ? "-" : String(Math.ceil(Number(modelData.remaining) / co.cap)); color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: shList.fontSize }
                             Rectangle {
                                 x: parent.width * shopping.cx[3]; anchors.verticalCenter: parent.verticalCenter
-                                width: parent.width * (shopping.cx[4] - shopping.cx[3]) - 70 * co.s; height: shList.fontSize * 0.55
+                                width: parent.width * (shopping.cx[4] - shopping.cx[3]) - shopping.cw * 6.5; visible: width > shopping.cw * 2; height: shList.fontSize * 0.55
                                 color: Theme.t("#0a1a10"); border.color: Theme.t("#337dff9c"); border.width: 1
                                 Rectangle { x: 1; y: 1; height: parent.height - 2; width: (parent.width - 2) * parent.parent.pct; color: Theme.ok; opacity: 0.75 }
                             }
                             Text { x: parent.width * shopping.cx[4] - width; anchors.verticalCenter: parent.verticalCenter
-                                   text: Math.round(parent.pct * 100) + "%"; color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: shList.fontSize * 0.9 }
+                                   text: Math.round(parent.pct * 100) + "%"; color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, shList.fontSize * 0.9) }
                             Text { anchors.right: parent.right; anchors.rightMargin: 6 * co.s; anchors.verticalCenter: parent.verticalCenter
                                    text: Number(modelData.aboard) > 0 ? co.num(modelData.aboard) + " T" : "-"; color: Number(modelData.aboard) > 0 ? Theme.info : Theme.dimText
                                    font.family: Theme.crtFont; font.pixelSize: shList.fontSize }
@@ -512,26 +536,38 @@ Item {
                     anchors.fill: parent
                     visible: co.screen === 1
                     // station | system | LY (r) | LS (r) | pad | stock (r) | price (r) | updated (r)
-                    readonly property var cx: [0.0, 0.25, 0.47, 0.56, 0.6, 0.76, 0.87, 1.0]
+                    // v121: number columns sized by characters; narrow screens drop LS and PRICE so nothing overlaps
+                    readonly property real cw: shopping.cw
+                    readonly property real rowW: Math.max(1, mBezel.iw - 66 * co.s)
+                    readonly property bool narrow: rowW < cw * 73
+                    readonly property var cx: {
+                        var w = rowW, c = cw, rest = Math.max(0, w - c * (narrow ? 30 : 44))
+                        var c1 = rest * 0.55, c2 = rest + c * 6, c3 = narrow ? c2 : c2 + c * 7
+                        var c4 = c3 + c * 1.5, c5 = c3 + c * 15, c6 = narrow ? c5 : c5 + c * 7
+                        return [0.0, c1 / w, c2 / w, c3 / w, c4 / w, c5 / w, c6 / w, 1.0]
+                    }
                     readonly property var rowsShown: co.supplyMatches ? co.supply : []
                     Text {
-                        x: 20 * co.s; y: 10 * co.s; width: mBezel.iw * 0.62; elide: Text.ElideRight
+                        id: buyStatus                                    // v164: own line, full width (overlapped the hint)
+                        x: 20 * co.s; y: 10 * co.s; width: mBezel.iw - 40 * co.s; elide: Text.ElideRight
                         text: co.searching ? "SEARCHING MARKETS FOR " + co.up(co.supplyFor) + "..."
                               : (co.supplyMatches ? co.up(bridge.colonizationSupplyStatus) : (co.activeName !== "" ? "PRESS FIND SUPPLY TO SEARCH FOR " + co.up(co.activeName) : "PICK A MATERIAL FIRST"))
-                        color: co.searching ? Theme.info : Theme.ok; font.family: Theme.crtFont; font.pixelSize: mBezel.fs * 0.85
+                        color: co.searching ? Theme.info : Theme.ok; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, mBezel.fs * 0.85)
                     }
                     Text {
-                        anchors.right: parent.right; anchors.rightMargin: 20 * co.s; y: 10 * co.s
+                        id: buyHint
+                        x: 20 * co.s; y: buyStatus.y + buyStatus.height + 2 * co.s; width: mBezel.iw - 40 * co.s; elide: Text.ElideRight
                         text: "CHECK THE AGE, DATA CAN BE STALE // CLICK TO PICK"; color: Theme.dimText
-                        font.family: Theme.crtFont; font.pixelSize: mBezel.fs * 0.72
+                        font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, mBezel.fs * 0.72)
                     }
                     Item {
                         id: byHead
-                        x: 20 * co.s; y: 44 * co.s; width: mBezel.iw - 40 * co.s - 26 * co.s; height: mBezel.fs
+                        x: 20 * co.s; y: buyHint.y + buyHint.height + 8 * co.s; width: mBezel.iw - 40 * co.s - 26 * co.s; height: mBezel.fs
                         Repeater {
                             model: [["STATION", 0, 0], ["SYSTEM", 1, 0], ["LY", 2, 1], ["LS", 3, 1], ["PAD", 4, 0], ["STOCK", 5, 1], ["PRICE", 6, 1], ["UPDATED", 7, 1]]
                             Text { x: modelData[2] === 0 ? byHead.width * buying.cx[modelData[1]] : byHead.width * buying.cx[modelData[1]] - width
-                                   text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: mBezel.fs * 0.72 }
+                                   visible: !(buying.narrow && (modelData[1] === 3 || modelData[1] === 6))
+                                   text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, mBezel.fs * 0.72) }
                         }
                     }
                     PhosphorList {
@@ -548,22 +584,22 @@ Item {
                             readonly property bool picked: index === co.supplySel
                             Rectangle { anchors.fill: parent; visible: parent.picked || byPress.containsMouse
                                         color: parent.picked ? Theme.t("#2a7dff9c") : Theme.t("#127dff9c"); border.color: parent.picked ? Theme.t("#807dff9c") : "transparent"; border.width: 1 }
-                            Text { x: 4 * co.s; anchors.verticalCenter: parent.verticalCenter; width: parent.width * 0.24; elide: Text.ElideRight
+                            Text { x: 4 * co.s; anchors.verticalCenter: parent.verticalCenter; width: parent.width * buying.cx[1] - buying.cw; elide: Text.ElideRight
                                    text: (parent.picked ? "> " : "  ") + co.up(modelData.station); color: parent.picked ? Theme.ok : Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: byList.fontSize }
-                            Text { x: parent.width * buying.cx[1]; width: parent.width * 0.17 - (byTag.text !== "" ? byTag.width + 10 * co.s : 0); elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter
+                            Text { x: parent.width * buying.cx[1]; width: parent.width * buying.cx[2] - buying.cw * 6.5 - x - (byTag.text !== "" ? byTag.width + 10 * co.s : 0); elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter
                                    text: co.up(modelData.system); color: Theme.phosphor; opacity: 0.85; font.family: Theme.crtFont; font.pixelSize: byList.fontSize }
-                            Text { id: byTag; x: parent.width * (buying.cx[1] + 0.17) - width; anchors.verticalCenter: parent.verticalCenter
-                                   text: co.placeTag(modelData); color: Theme.info; font.family: Theme.crtFont; font.pixelSize: byList.fontSize * 0.8 }
+                            Text { id: byTag; x: parent.width * buying.cx[2] - buying.cw * 6.5 - width; anchors.verticalCenter: parent.verticalCenter
+                                   text: co.placeTag(modelData); color: Theme.info; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, byList.fontSize * 0.8) }
                             Text { x: parent.width * buying.cx[2] - width; anchors.verticalCenter: parent.verticalCenter
                                    text: Number(modelData.ly).toFixed(1); color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: byList.fontSize }
-                            Text { x: parent.width * buying.cx[3] - width; anchors.verticalCenter: parent.verticalCenter
+                            Text { x: parent.width * buying.cx[3] - width; anchors.verticalCenter: parent.verticalCenter; visible: !buying.narrow
                                    text: Number(modelData.ls) < 0 ? "?" : co.num(modelData.ls); color: Number(modelData.ls) > 5000 ? Theme.info : Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: byList.fontSize }
-                            Text { x: parent.width * buying.cx[4] + 10 * co.s; anchors.verticalCenter: parent.verticalCenter
-                                   text: String(modelData.pad); color: String(modelData.pad) === "L" ? Theme.phosphor : Theme.info; font.family: Theme.crtFont; font.pixelSize: byList.fontSize }
+                            Text { x: parent.width * buying.cx[4]; anchors.verticalCenter: parent.verticalCenter
+                                   text: String(modelData.pad); color: co.fitsShip(modelData) === 1 ? Theme.phosphor : Theme.info; font.family: Theme.crtFont; font.pixelSize: byList.fontSize }
                             Text { x: parent.width * buying.cx[5] - width; anchors.verticalCenter: parent.verticalCenter
                                    text: Number(modelData.stock) < 0 ? "PLENTY" : co.num(modelData.stock) + " T"
                                    color: Number(modelData.stock) >= 0 && Number(modelData.stock) < co.loadSize ? Theme.info : Theme.ok; font.family: Theme.crtFont; font.pixelSize: byList.fontSize }
-                            Text { x: parent.width * buying.cx[6] - width; anchors.verticalCenter: parent.verticalCenter
+                            Text { x: parent.width * buying.cx[6] - width; anchors.verticalCenter: parent.verticalCenter; visible: !buying.narrow
                                    text: co.num(modelData.price); color: Theme.phosphor; opacity: 0.85; font.family: Theme.crtFont; font.pixelSize: byList.fontSize }
                             Text { anchors.right: parent.right; anchors.rightMargin: 6 * co.s; anchors.verticalCenter: parent.verticalCenter
                                    text: co.ageText(modelData.age); color: co.ageColor(Number(modelData.ageHours)); font.family: Theme.crtFont; font.pixelSize: byList.fontSize }
@@ -609,7 +645,7 @@ Item {
             pad: 12 * co.s
             readonly property real iw: width - pad * 2
             readonly property real ih: height - pad * 2
-            readonly property real fs: Math.max(12, 22 * co.s)
+            readonly property real fs: Theme.crt(22)
             //                           site  system dist  prog  pct   left  status seen(right)
             readonly property var cx: [0.0, 0.25, 0.43, 0.51, 0.63, 0.73, 0.76, 1.0]
             Item {
@@ -618,7 +654,7 @@ Item {
                 Repeater {
                     model: [["SITE", 0, 0], ["SYSTEM", 1, 0], ["DIST", 3, 1], ["PROGRESS", 3, 0], ["LEFT", 5, 1], ["STATUS", 6, 0], ["LAST SEEN", 7, 1]]
                     Text { x: modelData[2] === 0 ? aHead.width * aBezel.cx[modelData[1]] + (modelData[1] === 3 ? 10 * co.s : 0) : aHead.width * aBezel.cx[modelData[1]] - width
-                           text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: aBezel.fs * 0.72 }
+                           text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, aBezel.fs * 0.72) }
                 }
             }
             PhosphorList {
@@ -642,7 +678,7 @@ Item {
                            color: parent.sel ? Theme.ok : (String(modelData.station) === "-" ? Theme.dimText : Theme.phosphor); font.family: Theme.crtFont; font.pixelSize: pList.fontSize }
                     Text { x: parent.width * aBezel.cx[1] - width - 14 * co.s; anchors.verticalCenter: parent.verticalCenter
                            text: String(modelData.kind) === "-" ? "" : String(modelData.kind)
-                           color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: pList.fontSize * 0.75 }
+                           color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, pList.fontSize * 0.75) }
                     Text { x: parent.width * aBezel.cx[1]; width: parent.width * (aBezel.cx[2] - aBezel.cx[1]) - 6 * co.s; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter
                            text: co.up(modelData.system); color: Theme.phosphor; opacity: 0.85; font.family: Theme.crtFont; font.pixelSize: pList.fontSize }
                     Text { x: parent.width * aBezel.cx[3] - width; anchors.verticalCenter: parent.verticalCenter
@@ -664,7 +700,7 @@ Item {
                            font.family: Theme.crtFont; font.pixelSize: pList.fontSize }
                     Text { anchors.right: parent.right; anchors.rightMargin: 6 * co.s; anchors.verticalCenter: parent.verticalCenter
                            text: String(modelData.lastSeen).replace("CLAIMED ", ""); color: Number(modelData.ageHours) >= 0 && Number(modelData.ageHours) < 24 ? Theme.phosphor : Theme.dimText
-                           font.family: Theme.crtFont; font.pixelSize: pList.fontSize * 0.85 }
+                           font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, pList.fontSize * 0.85) }
                     PressArea { id: sPress; anchors.fill: parent
                                 onActivated: { Theme.cue("tick"); co.siteSelKey = co.siteKey(modelData) } }
                 }
@@ -678,9 +714,9 @@ Item {
                 x: 20 * co.s; y: aBezel.ih - 54 * co.s; spacing: 2 * co.s
                 width: aBezel.iw - 40 * co.s
                 Text { width: parent.width; elide: Text.ElideRight
-                       text: String(bridge.colonizationMySitesStatus || ""); color: Theme.phosphor; opacity: 0.8; font.family: Theme.crtFont; font.pixelSize: aBezel.fs * 0.75 }
+                       text: String(bridge.colonizationMySitesStatus || ""); color: Theme.phosphor; opacity: 0.8; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, aBezel.fs * 0.75) }
                 Text { width: parent.width; elide: Text.ElideRight
-                       text: "PROGRESS AS OF YOUR LAST VISIT // NOT SEEN = NO VISIT IN 30 DAYS, MAY BE FINISHED OR GONE // PICK A ROW, THEN PLOT: SITE"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: aBezel.fs * 0.75 }
+                       text: "PROGRESS AS OF YOUR LAST VISIT // NOT SEEN = NO VISIT IN 30 DAYS, MAY BE FINISHED OR GONE // PICK A ROW, THEN PLOT: SITE"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, aBezel.fs * 0.75) }
             }
         }
     }
@@ -826,14 +862,14 @@ Item {
         Text {
             visible: sw.present && sw.progress > 0 && sw.progress < 1
             x: sw.width / 2 + sw.radiusAt(sw.progress) * 1.2 + 6 * co.s; y: sw.topY(sw.progress) - height / 2
-            text: Math.round(sw.progress * 100) + "%"; color: Theme.info; font.family: Theme.crtFont; font.pixelSize: Math.max(10, 18 * co.s)
+            text: (sw.progress * 100).toFixed(1) + "%"; color: Theme.info; font.family: Theme.crtFont; font.pixelSize: Theme.crt(18)
         }
         // "+64 T STEEL" floats up after the slice lands
         Text {
             visible: sw.flyT > 0.8
             x: sw.width / 2 - width / 2; y: sw.topY(sw.progress) - 30 * co.s - (sw.flyT - 0.8) * 120 * co.s
             opacity: sw.flyT < 0.9 ? 1 : (1 - sw.flyT) * 10
-            text: sw.flyText; color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: Math.max(12, 24 * co.s)
+            text: sw.flyText; color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: Theme.crt(24)
         }
     }
 
@@ -842,7 +878,7 @@ Item {
         Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: 4 * co.s; height: parent.height; radius: 2 * co.s; color: "#0b0b0a"; border.color: "#3e3b32"; border.width: 1 }
     }
     component GroupLabel: Text {
-        color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(8, 13 * co.s); font.letterSpacing: 3 * co.s
+        color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(12, 13 * co.s); font.letterSpacing: 3 * co.s
     }
     Plate {
         id: deck
@@ -886,7 +922,7 @@ Item {
                 unavailableReason: co.buyAt === null ? "FIND SUPPLY FIRST" : co.bindsReason
                 tooltip: co.buyAt ? "PLOT A ROUTE TO " + co.up(co.buyAt.system) : "PLOT A ROUTE TO THE PICKED STATION"
                 tooltipDetail: "THE ROUTE SHOWS UP ON NAVIGATION"
-                onActivated: co.plotTo(String(co.buyAt.system))
+                onActivated: co.plotTo(String(co.buyAt.system), String(co.buyAt.station), "buy:" + co.activeName)
                 onDenied: (r) => co.denied("PLOT: BUY UNAVAILABLE", r)
             }
             DeckKey {
@@ -901,21 +937,28 @@ Item {
                 unavailableReason: sys === "" ? (mine ? "PICK A SITE IN THE LIST FIRST" : "NO PROJECT // DOCK AT A CONSTRUCTION SITE FIRST") : co.bindsReason
                 tooltip: sys !== "" ? "PLOT A ROUTE TO " + co.up(sys) : "PLOT A ROUTE TO THE BUILD SITE"
                 tooltipDetail: "THE ROUTE SHOWS UP ON NAVIGATION"
-                onActivated: co.plotTo(sys)
+                onActivated: co.plotTo(sys, mine ? (co.selSite ? String(co.selSite.station || "") : "") : (co.hasProject ? co.siteStation : ""), "deliver")
                 onDenied: (r) => co.denied("PLOT: SITE UNAVAILABLE", r)
             }
             Groove { width: deck.divW; height: deck.keyH }
+            // v114: docked at the build site with cargo it needs, DOCK (no use while docked) becomes
+            // DELIVER: construction services, Transfer All, Confirm, back to the station menu.
             DeckKey {
                 id: dockKey
                 width: deck.keyW; height: deck.keyH
-                title: "DOCK"
-                readonly property bool run: co.bstate === "DOCKING PROTOCOL" || co.bstate === "REQUEST DOCKING"
-                legend: run ? bridge.bridgeMessage : "REQUEST DOCKING"
-                keyState: run ? "running" : (co.bindsReady ? "ready" : "unavailable")
-                unavailableReason: co.bindsReason
-                tooltip: "REQUEST DOCKING"; tooltipDetail: "DOCKING PROTOCOL"
-                onActivated: bridge.requestCommand("dock")
-                onDenied: (r) => co.denied("DOCK UNAVAILABLE", r)
+                readonly property bool deliverMode: co.atSite && co.cargoAboard
+                title: deliverMode ? "DELIVER" : "DOCK"
+                readonly property bool run: deliverMode ? co.bstate === "COLONY DELIVER"
+                                                        : (co.bstate === "DOCKING PROTOCOL" || co.bstate === "REQUEST DOCKING")
+                legend: run ? bridge.bridgeMessage : (deliverMode ? "TRANSFER ALL TO THE SITE" : "REQUEST DOCKING")
+                // v181: docked and nothing to hand over (after a delivery, or at a market): DOCK is no use, so dark
+                readonly property bool idleDocked: co.docked && !deliverMode
+                keyState: run ? "running" : ((co.bindsReady && !idleDocked) ? "ready" : "unavailable")
+                unavailableReason: idleDocked ? "ALREADY DOCKED // LAUNCH WHEN YOU'RE READY" : co.bindsReason
+                tooltip: deliverMode ? "HAND OVER YOUR CARGO" : "REQUEST DOCKING"
+                tooltipDetail: deliverMode ? "CONSTRUCTION SERVICES > TRANSFER ALL > CONFIRM" : "DOCKING PROTOCOL"
+                onActivated: bridge.requestCommand(deliverMode ? "colony_deliver" : "dock")
+                onDenied: (r) => co.denied(deliverMode ? "DELIVER UNAVAILABLE" : "DOCK UNAVAILABLE", r)
             }
             DeckKey {
                 id: launchKey
@@ -929,7 +972,7 @@ Item {
                 onActivated: bridge.requestCommand("launch")
                 onDenied: (r) => co.denied("LAUNCH UNAVAILABLE", r)
             }
-            // v106 (Dec 12 testing: "i use it, i'm sure other will too"): same key as on the Flight Deck
+            // v106 (Dec 12: "i use it, i'm sure other will too"): same key as on the Flight Deck
             DeckKey {
                 id: clearKey
                 width: deck.keyW; height: deck.keyH

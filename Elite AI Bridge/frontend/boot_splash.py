@@ -822,7 +822,7 @@ class BootSplash(QWidget):
 
     # ------------------------------------------------------------------ scenes
     def _draw_selftest(self, p, t):
-        s, _ = typed("CORE DYNAMICS DEV  //  BRIDGE SYSTEMS  //  UNIT 2.1.0", t, 0.62, 70)
+        s, _ = typed("CORE DYNAMICS DEV  //  BRIDGE SYSTEMS  //  UNIT 2.0.3", t, 0.62, 70)
         self._text(p, (46, 46), s, "vt", 32, G, 0.95)
         s2, _ = typed("COLD START SEQUENCE", t, 1.15, 50)
         self._text(p, (46, 86), s2, "vt", 32, G, 0.7)
@@ -1029,8 +1029,6 @@ class BootSplash(QWidget):
                 p.drawEllipse(QPointF(float(pp[0]), float(pp[1])), 3.6, 3.6)
         return R, P2
 
-    def _has_extra(self, k):
-        return self._el_has_extra[k]
 
     def _ship_pos(self, t):
         P0, P1, P2, P3 = self._ship_ctrl
@@ -1343,16 +1341,6 @@ class BootSplash(QWidget):
         p.drawImage(0, 0, self._overlay)
         p.end()
 
-    def render_frame(self, story_t, wall_t, off_k=None):
-        """Draws the whole design-size frame (housing + glass). Used by paintEvent and by tests."""
-        frame = QImage(self._housing_img)
-        p = QPainter(frame)
-        p.setRenderHint(QPainter.Antialiasing, True)
-        p.setRenderHint(QPainter.SmoothPixmapTransform, True)
-        self._paint_glass(p, story_t, wall_t, off_k, QRectF(SX, SY, SW, SH))
-        self._paint_lamps(p, story_t, wall_t, 1.0, QPointF(0, 0))
-        p.end()
-        return frame
 
     def _paint_glass(self, p, t, tw, off_k, rect):
         sx = rect.width() / SW

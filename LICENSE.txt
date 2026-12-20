@@ -16,3 +16,12 @@ FROM USE OF OR INABILITY TO USE THE SOFTWARE.
 
 Third-party software and intellectual property included with or referenced by Elite AI
 Bridge remain subject to their own licenses and rights.
+
+Voice models. The ship voice uses the Supertonic 3 voice model from Supertone Inc., licensed
+under the BigScience OpenRAIL-M license (full text in docs/supertonic-LICENSE.txt), and, if you
+pick the KOKORO voice engine, the Kokoro-82M voice model by hexgrad, licensed under the Apache
+License 2.0. The Bridge may download unmodified copies of these models from the Elite AI Bridge
+Voices mirror (https://github.com/CoreDynamicsDev/Elite-AI-Bridge-Voices). Use of the Supertonic
+model is subject to the OpenRAIL-M license, and its use restrictions (Attachment A of that
+license) are part of this license and apply to you: by using the Bridge's Supertonic voice you
+agree not to use the model for any of the restricted uses listed there.

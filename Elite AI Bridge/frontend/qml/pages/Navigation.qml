@@ -115,7 +115,9 @@ Item {
     // ---------- layout rows
     readonly property real topH: height * 0.505
     readonly property real midH: height * 0.27
-    readonly property real leftW: width * 0.66
+    readonly property real leftW: width * 0.64
+    // v117: FLIGHT PLAN and ROUTE LOG share the whole right column as tabs (one tall list, bigger text)
+    property int rightTab: 0
     readonly property real deckY: topH + midH + g * 2
 
     // ================================================================= ROUTE COMPUTER
@@ -142,7 +144,7 @@ Item {
                         spacing: 6 * nv.s
                         Rectangle { width: 12 * nv.s; height: width; radius: width / 2; anchors.verticalCenter: parent.verticalCenter
                                     color: modelData[2] ? modelData[1] : "transparent"; border.color: modelData[1]; border.width: 1 }
-                        Text { text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(10, 18 * nv.s) }
+                        Text { text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Theme.crt(18) }
                     }
                 }
             }
@@ -155,13 +157,13 @@ Item {
                           : (nv.hasRoute ? "TARGET // " + String(bridge.destination).toUpperCase()
                              : (nv.inSysVisible ? "TARGET // " + String(bridge.navInSystemTargetName).toUpperCase() : "NO TARGET"))
                     color: nv.hasRoute || nv.inSysVisible ? Theme.ok : Theme.dimText
-                    font.family: Theme.crtFont; font.pixelSize: Math.max(14, 30 * nv.s); font.letterSpacing: 2 * nv.s
+                    font.family: Theme.crtFont; font.pixelSize: Theme.crt(30, 24); font.letterSpacing: 2 * nv.s
                 }
                 Text {
                     anchors.right: parent.right
                     visible: nv.hasRoute
                     text: "SET BY // " + (nv.demo ? "ORIENTATION DEMO" : String(bridge.navRouteSource || "-").toUpperCase())
-                    color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(10, 18 * nv.s); font.letterSpacing: 1 * nv.s
+                    color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Theme.crt(18); font.letterSpacing: 1 * nv.s
                 }
             }
 
@@ -179,6 +181,7 @@ Item {
                     return cur
                 }
                 readonly property int n: nodes.length
+                readonly property bool compact: width / Math.max(3, n) < 105 || height < 180   // v117: small windows: names only
                 readonly property real ringD: Math.min(height * 0.2, 66 * nv.s)
                 function fx(i) { return n <= 1 ? 0.10 : 0.06 + 0.86 * i / (n - 1) }
                 function px(i) { return width * fx(i) }
@@ -308,9 +311,9 @@ Item {
                             visible: node.isEll
                             anchors.centerIn: parent
                             Text { anchors.horizontalCenter: parent.horizontalCenter; text: "+" + Number(modelData.hiddenCount || 0)
-                                   color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: Math.max(14, 30 * nv.s) }
-                            Text { anchors.horizontalCenter: parent.horizontalCenter; text: "MORE JUMPS"
-                                   color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(10, 17 * nv.s) }
+                                   color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: Theme.crt(30, 24) }
+                            Text { anchors.horizontalCenter: parent.horizontalCenter; text: "MORE JUMPS"; visible: !map.compact
+                                   color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Theme.crt(17) }
                         }
                         // label
                         Column {
@@ -322,16 +325,17 @@ Item {
                                 width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
                                 text: String(modelData.system || "-").toUpperCase()
                                 color: node.isCur ? Theme.ok : (node.c === Theme.info ? Theme.info : Theme.phosphor)
-                                font.family: Theme.crtFont; font.pixelSize: Math.max(13, 27 * nv.s); font.letterSpacing: 1 * nv.s
+                                font.family: Theme.crtFont; font.pixelSize: Theme.crt(27); font.letterSpacing: 1 * nv.s
                             }
                             Text {
+                                visible: !map.compact || node.isCur || node.isDest
                                 width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
                                 text: node.isCur ? "YOU ARE HERE"
                                       : node.isIns ? String(bridge.navInSystemTargetKind || "IN-SYSTEM TARGET").toUpperCase()
                                       : node.isDest ? "DESTINATION"
                                       : "JUMP " + node.jump + (modelData.scoopable === false ? " // NO SCOOP" : "")
                                 color: modelData.scoopable === false && !node.isCur && !node.isDest ? Theme.info : Theme.dimText
-                                font.family: Theme.crtFont; font.pixelSize: Math.max(10, 18 * nv.s)
+                                font.family: Theme.crtFont; font.pixelSize: Theme.crt(18)
                             }
                         }
                     }
@@ -342,9 +346,9 @@ Item {
                     anchors.centerIn: parent
                     spacing: 6 * nv.s
                     Text { anchors.horizontalCenter: parent.horizontalCenter; text: "NO ROUTE PLOTTED"
-                           color: Theme.info; font.family: Theme.crtFont; font.pixelSize: Math.max(16, 36 * nv.s); font.letterSpacing: 3 * nv.s }
+                           color: Theme.info; font.family: Theme.crtFont; font.pixelSize: Theme.crt(36, 29); font.letterSpacing: 3 * nv.s }
                     Text { anchors.horizontalCenter: parent.horizontalCenter; text: "PLOT ONE IN ELITE, OR TYPE A SYSTEM BELOW"
-                           color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(11, 20 * nv.s) }
+                           color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Theme.crt(20) }
                 }
             }
 
@@ -352,7 +356,8 @@ Item {
             Row {
                 id: stats
                 x: 14 * nv.s; y: rcBezel.ih - height - 12 * nv.s
-                width: rcBezel.iw - 28 * nv.s; height: 70 * nv.s
+                width: rcBezel.iw - 28 * nv.s
+                height: Math.max(70 * nv.s, Theme.crt(18) * 1.15 + Theme.crt(30, 24) * 1.1 + 10 * nv.s)   // v117: grows with its text
                 spacing: 10 * nv.s
                 readonly property string nextStar: {
                     if (nv.demo) return "M // SCOOP"
@@ -373,12 +378,13 @@ Item {
                     Rectangle {
                         width: (stats.width - stats.spacing * 4) / 5; height: stats.height
                         color: Theme.t("#0a9dffb6"); border.color: Theme.t("#2a9dffb6"); border.width: 1
-                        Text { x: 12 * nv.s; y: 4 * nv.s; text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(10, 18 * nv.s); font.letterSpacing: 1.5 * nv.s }
+                        Text { x: 12 * nv.s; y: 4 * nv.s; text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Theme.crt(18); font.letterSpacing: 1.5 * nv.s }
                         Text {
                             x: 12 * nv.s; anchors.bottom: parent.bottom; anchors.bottomMargin: 4 * nv.s
                             width: parent.width - 20 * nv.s; elide: Text.ElideRight
                             text: String(modelData[1] || "-").toUpperCase(); color: modelData[2]
-                            font.family: Theme.crtFont; font.pixelSize: Math.max(13, 30 * nv.s); font.letterSpacing: 1.5 * nv.s
+                            fontSizeMode: Text.HorizontalFit; minimumPixelSize: Theme.minCrt      // v117: shrink to fit, never below the floor
+                            font.family: Theme.crtFont; font.pixelSize: Theme.crt(30, 24); font.letterSpacing: 1.5 * nv.s
                         }
                     }
                 }
@@ -386,31 +392,54 @@ Item {
         }
     }
 
-    // ================================================================= FLIGHT PLAN
+    // ================================================================= FLIGHT PLAN / ROUTE LOG (v117: one tall panel)
+    // Selecting a system shows a SYSTEM INFO card over either tab. The card goes away after 30 s,
+    // when the selection is cleared, a route is plotted, or the page changes.
     Plate {
         id: planPanel
         x: routePanel.width + nv.g; y: 0
-        width: nv.width - x; height: nv.topH
+        width: nv.width - x; height: nv.topH + nv.g + nv.midH
         screwSize: 13 * nv.s
-        Dymo { x: 26 * nv.s; y: 14 * nv.s; text: "FLIGHT PLAN" }
+        readonly property bool card: nv.infoName !== ""
+        Row {
+            id: rightTabs
+            x: 20 * nv.s; y: 10 * nv.s
+            spacing: 10 * nv.s
+            Repeater {
+                model: ["FLIGHT PLAN" + (nv.fullRoute.length > 1 ? " (" + (nv.fullRoute.length - 1) + ")" : ""), "ROUTE LOG"]
+                LitButton {
+                    width: (planPanel.width - 40 * nv.s - 10 * nv.s) / 2; height: Math.max(34, 46 * nv.s)
+                    title: modelData; textScale: 1.55; fitTitle: true
+                    on: nv.rightTab === index && !planPanel.card
+                    onActivated: { nv.rightTab = index; nv.hideInfo() }
+                }
+            }
+        }
         Bezel {
-            x: 16 * nv.s; y: 50 * nv.s
-            width: parent.width - 32 * nv.s; height: parent.height - 66 * nv.s
+            id: logBezel
+            x: 16 * nv.s; y: rightTabs.y + rightTabs.height + 10 * nv.s
+            width: parent.width - 32 * nv.s; height: parent.height - y - 16 * nv.s
             pad: 12 * nv.s
+            readonly property real iw: width - pad * 2
+            readonly property real ih: height - pad * 2
+            Item {
+            anchors.fill: parent
+            visible: nv.rightTab === 0 && !planPanel.card
             Item {
                 id: planHead
                 x: 18 * nv.s; y: 14 * nv.s; width: parent.width - 36 * nv.s - 26 * nv.s; height: 26 * nv.s
-                readonly property real fs: Math.max(10, 18 * nv.s)
+                readonly property real fs: Theme.crt(18)
                 Text { x: 0; text: "#"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: planHead.fs }
-                Text { x: parent.width * 0.12; text: "SYSTEM"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: planHead.fs }
-                Text { x: parent.width * 0.66; width: parent.width * 0.1; horizontalAlignment: Text.AlignHCenter; text: "STAR"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: planHead.fs }
+                Text { x: parent.width * 0.11; text: "SYSTEM"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: planHead.fs }
+                Text { x: parent.width * 0.71; width: parent.width * 0.09; horizontalAlignment: Text.AlignHCenter; text: "STAR"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: planHead.fs }
                 Text { anchors.right: parent.right; text: "SCOOP"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: planHead.fs }
             }
             PhosphorList {
                 id: plan
                 x: 18 * nv.s; y: planHead.y + planHead.height + 6 * nv.s
                 width: parent.width - 36 * nv.s; height: parent.height - y - 14 * nv.s
-                fontSize: Math.max(13, 25 * nv.s)
+                // v117: rows fill the panel (at least 8 rows' worth, so one jump isn't huge), never below the floor
+                fontSize: Math.max(Theme.minCrt, Math.min(Theme.crt(40, 30), height / (Math.max(8, nv.fullRoute.length) * 1.35)))
                 model: nv.fullRoute
                 delegate: Item {
                     required property var modelData
@@ -427,17 +456,18 @@ Item {
                     Text { x: 6 * nv.s; anchors.verticalCenter: parent.verticalCenter; text: ("0" + (index + 1)).slice(-Math.max(2, String(index + 1).length))
                            color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: plan.fontSize }
                     Text {
-                        x: parent.width * 0.12; width: parent.width * 0.52; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight
-                        text: (parent.chosen ? "> " : "") + String(modelData.system || "-").toUpperCase() + (parent.dest ? "  // DEST" : (parent.cur ? "  // HERE" : ""))
-                        color: parent.cur ? Theme.ok : Theme.phosphor
+                        x: parent.width * 0.11; width: parent.width * 0.60; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight
+                        text: (parent.chosen ? "> " : "") + String(modelData.system || "-").toUpperCase() + (parent.cur ? "  // HERE" : "")
+                        color: parent.cur ? Theme.ok : (parent.dest ? Theme.info : Theme.phosphor)   // v117: destination in amber
                         font.family: Theme.crtFont; font.pixelSize: plan.fontSize; font.letterSpacing: 1 * nv.s
                     }
-                    Text { x: parent.width * 0.66; width: parent.width * 0.1; horizontalAlignment: Text.AlignHCenter; anchors.verticalCenter: parent.verticalCenter
+                    Text { x: parent.width * 0.71; width: parent.width * 0.09; horizontalAlignment: Text.AlignHCenter; anchors.verticalCenter: parent.verticalCenter
                            text: nv.starText(modelData); color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: plan.fontSize }
                     Text {
                         anchors.right: parent.right; anchors.rightMargin: 6 * nv.s; anchors.verticalCenter: parent.verticalCenter
-                        text: modelData.scoopable === null || modelData.scoopable === undefined ? "UNKNOWN" : (modelData.scoopable ? "SCOOP" : "NO SCOOP")
-                        color: nv.scoopColor(modelData); font.family: Theme.crtFont; font.pixelSize: plan.fontSize * 0.86
+                        // v117: short answers under the SCOOP heading, so long names keep their room
+                        text: modelData.scoopable === null || modelData.scoopable === undefined ? "?" : (modelData.scoopable ? "YES" : "NO")
+                        color: nv.scoopColor(modelData); font.family: Theme.crtFont; font.pixelSize: plan.fontSize
                     }
                 }
             }
@@ -445,7 +475,144 @@ Item {
                 visible: plan.list.count <= 1 && !nv.demo
                 anchors.horizontalCenter: parent.horizontalCenter; y: parent.height * 0.45
                 text: "NO ROUTE // NOTHING TO LIST"
-                color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(13, 24 * nv.s)
+                color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Theme.crt(24)
+            }
+            }
+            // ---------- ROUTE LOG tab
+            Item {
+            anchors.fill: parent
+            visible: nv.rightTab === 1 && !planPanel.card
+            PhosphorList {
+                id: rlog
+                visible: true
+                anchors.fill: parent; anchors.margins: 16 * nv.s
+                newestFirst: true
+                fontSize: Math.max(Theme.minCrt, Math.min(Theme.crt(32, 24), height / (Math.max(10, list.count) * 1.4)))
+                model: bridge.navHistory
+                delegate: LogRow {
+                    required property var modelData
+                    required property int index
+                    width: rlog.list.width
+                    opacity: Math.max(0.5, 1.0 - index * 0.06)
+                    readonly property string body: String(modelData.text || "")
+                    readonly property int cut: body.indexOf(" // ")
+                    fontSize: rlog.fontSize
+                    emphasize: index === 0
+                    timeW: 0.15; eventW: 0.36
+                    time: String(modelData.time || "").replace(/^(\d{1,2}:\d\d):\d\d(\s*[AP]M)?\s*$/i, "$1")   // v117: "10:40", room for the event
+                    event: cut >= 0 ? body.slice(0, cut) : body
+                    detail: cut >= 0 ? body.slice(cut + 4) : ""
+                    eventColor: nv.logColor(event)
+                }
+            }
+            Text {
+                visible: rlog.list.count === 0
+                anchors.centerIn: parent
+                text: "WAITING FOR TRAVEL EVENTS"
+                color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Theme.crt(24)
+            }
+
+            }
+            // ---------- system info card
+            Item {
+                id: card
+                visible: planPanel.card
+                anchors.fill: parent; anchors.margins: 16 * nv.s
+                readonly property var info: bridge.navSystemInfo || ({})
+                readonly property bool mine: String(info.name || "").toUpperCase() === nv.infoName.toUpperCase()
+                readonly property var i: mine ? info : ({})
+                readonly property var rr: nv.routeRow(nv.infoName)
+                // v117: one column in the tall panel, text sized to fill it
+                readonly property real fs: Math.max(Theme.crt(21), Math.min(Theme.crt(32, 26), height / 15))
+                readonly property real lfs: Math.max(Theme.minCrt, fs * 0.85)
+                readonly property string status: mine ? String(info.status || "") : "LOOKING UP"
+                function v(x) { return (x === undefined || x === null || String(x) === "") ? "-" : String(x).toUpperCase() }
+                function pop(n) {
+                    if (n === undefined || n === null) return "-"
+                    n = Number(n)
+                    if (n <= 0) return "NONE"
+                    if (n >= 1e9) return (n / 1e9).toFixed(1) + " BILLION"
+                    if (n >= 1e6) return (n / 1e6).toFixed(1) + " MILLION"
+                    if (n >= 1e3) return Math.round(n / 1e3) + " THOUSAND"
+                    return String(n)
+                }
+                readonly property string star: {
+                    var t = i.starType ? String(i.starType).toUpperCase().replace(" STAR", "") : ""
+                    if (t !== "") return t
+                    return rr ? (String(rr.row.starClass || "-") === "-" ? "UNKNOWN" : String(rr.row.starClass).toUpperCase() + " CLASS") : "-"
+                }
+                readonly property var scoop: i.scoopable !== undefined ? i.scoopable : (rr ? rr.row.scoopable : null)
+                readonly property string dist: {
+                    if (rr && rr.index === 0) return "YOU ARE HERE"
+                    var d = i.distanceLy !== undefined ? Number(i.distanceLy).toFixed(2) + " LY" : ""
+                    var j = rr && rr.index > 0 ? "JUMP " + rr.index : ""
+                    return d !== "" && j !== "" ? d + " // " + j : (d !== "" ? d : (j !== "" ? j : "-"))
+                }
+                readonly property string stations: {
+                    if (i.stationCount === undefined) return "-"
+                    var n = Number(i.stationCount)
+                    if (n === 0 || !i.stations || i.stations.length === 0) return n === 0 ? "NONE" : String(n)
+                    var f = i.stations[0]
+                    return n + " // NEAREST " + String(f.name).toUpperCase() + " (" + String(f.type).toUpperCase() + ") " + f.ls + " LS"
+                }
+
+                // header
+                Text {
+                    width: parent.width * 0.68; elide: Text.ElideRight
+                    text: nv.infoName.toUpperCase()
+                    color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: card.fs * 1.45; font.letterSpacing: 2 * nv.s
+                }
+                Text {
+                    anchors.right: parent.right; y: card.fs * 0.3
+                    text: card.status === "EDSM" ? "EDSM" : (card.status === "" ? "" : card.status + (card.rr ? " // ROUTE DATA" : ""))
+                    color: card.status === "EDSM" ? Theme.dimText : (card.status === "LOOKING UP" ? Theme.info : Theme.dimText)
+                    font.family: Theme.crtFont; font.pixelSize: card.lfs
+                }
+                Grid {
+                    y: card.fs * 1.9
+                    width: parent.width; columns: 1; rowSpacing: card.fs * 0.15
+                    Repeater {
+                        model: [
+                            ["STAR", card.star, Theme.phosphor],
+                            ["SCOOP", card.scoop === null || card.scoop === undefined ? "UNKNOWN" : (card.scoop ? "YES" : "NO"),
+                             card.scoop === null || card.scoop === undefined ? Theme.dimText : (card.scoop ? Theme.ok : Theme.info)],
+                            ["DISTANCE", card.dist, Theme.phosphor],
+                            ["SECURITY", card.v(card.i.security), /ANARCHY|LOW/.test(card.v(card.i.security)) ? Theme.info : Theme.phosphor],
+                            ["ALLEGIANCE", card.v(card.i.allegiance), Theme.phosphor],
+                            ["GOVERNMENT", card.v(card.i.government), /ANARCHY/.test(card.v(card.i.government)) ? Theme.info : Theme.phosphor],
+                            ["ECONOMY", card.v(card.i.economy) + (card.i.secondEconomy ? " / " + card.v(card.i.secondEconomy) : ""), Theme.phosphor],
+                            ["POPULATION", card.pop(card.i.population), Theme.phosphor]
+                        ]
+                        Item {
+                            width: card.width; height: card.fs * 1.18
+                            Text { text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: card.lfs; anchors.verticalCenter: parent.verticalCenter }
+                            Text {
+                                x: parent.width * 0.36; width: parent.width * 0.64; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter
+                                text: modelData[1]; color: modelData[1] === "-" ? Theme.dimText : modelData[2]
+                                font.family: Theme.crtFont; font.pixelSize: card.fs
+                            }
+                        }
+                    }
+                }
+                Item {
+                    anchors.bottom: parent.bottom; anchors.bottomMargin: 6 * nv.s
+                    width: parent.width; height: card.fs * 1.2
+                    Text { text: "STATIONS"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: card.lfs; anchors.verticalCenter: parent.verticalCenter }
+                    Text {
+                        x: card.width * 0.36; width: parent.width - x; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter
+                        text: card.stations; color: card.stations === "-" ? Theme.dimText : Theme.phosphor
+                        font.family: Theme.crtFont; font.pixelSize: card.fs
+                    }
+                }
+                // time left before the card goes back to the log
+                Rectangle {
+                    id: cardBar
+                    anchors.bottom: parent.bottom; height: Math.max(1, 2 * nv.s); color: Theme.ok; opacity: 0.35
+                    width: parent.width * frac
+                    property real frac: 1
+                    NumberAnimation on frac { id: cardAnim; from: 1; to: 0; duration: nv.infoMs; running: false }
+                    Connections { target: nv; function onInfoNameChanged() { if (nv.infoName !== "") { cardAnim.restart() } else cardAnim.stop() } }
+                }
             }
         }
     }
@@ -454,7 +621,7 @@ Item {
     Plate {
         id: destPanel
         x: 0; y: nv.topH + nv.g
-        width: nv.width * 0.405; height: nv.midH
+        width: nv.leftW * 0.56; height: nv.midH
         screwSize: 13 * nv.s
         Dymo { x: 26 * nv.s; y: 14 * nv.s; text: "SET DESTINATION" }
         Bezel {
@@ -463,18 +630,18 @@ Item {
             width: parent.width - 32 * nv.s; height: parent.height - 66 * nv.s
             pad: 12 * nv.s
             readonly property real iw: width - pad * 2
-            readonly property real fs: Math.max(12, 22 * nv.s)
+            readonly property real fs: Theme.crt(22)
             Text {
                 x: 20 * nv.s; y: 10 * nv.s
                 text: "TYPE A SYSTEM NAME // 3+ CHARACTERS"
-                color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(10, 18 * nv.s); font.letterSpacing: 1 * nv.s
+                color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Theme.crt(18); font.letterSpacing: 1 * nv.s
             }
             Text {
                 anchors.right: parent.right; anchors.rightMargin: 20 * nv.s; y: 10 * nv.s
                 width: destBezel.iw * 0.4; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight
                 visible: destInput.activeFocus || (bridge.navSystemSuggestions || []).length > 0
                 text: String(bridge.navSuggestionStatus || "").toUpperCase()
-                color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(10, 18 * nv.s)
+                color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Theme.crt(18)
             }
             // entry field: the one kind of CRT item you type into (blinking cursor)
             Rectangle {
@@ -488,7 +655,7 @@ Item {
                     verticalAlignment: TextInput.AlignVCenter
                     text: nv.navDraft
                     color: Theme.ok; selectionColor: Theme.t("#2f7a45"); selectedTextColor: Theme.control
-                    font.family: Theme.crtFont; font.pixelSize: Math.max(16, 38 * nv.s); font.letterSpacing: 2 * nv.s; font.capitalization: Font.AllUppercase
+                    font.family: Theme.crtFont; font.pixelSize: Theme.crt(38, 30); font.letterSpacing: 2 * nv.s; font.capitalization: Font.AllUppercase
                     clip: true; selectByMouse: true
                     cursorDelegate: Rectangle {
                         width: Math.max(6, 14 * nv.s); color: Theme.ok
@@ -508,7 +675,7 @@ Item {
                     visible: !destInput.activeFocus && destInput.text === ""
                     x: 14 * nv.s; anchors.verticalCenter: parent.verticalCenter
                     text: "CLICK TO TYPE_"
-                    color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(14, 30 * nv.s)
+                    color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Theme.crt(30, 24)
                 }
             }
             // matches: pick-list (hover bar, ">" on the chosen row). Selecting only picks; PLOT ROUTE acts.
@@ -551,7 +718,7 @@ Item {
                       ? "SELECTED // " + nv.navSelected.toUpperCase() + " // <font color='" + Theme.info + "'>PLOT ROUTE</font> OR HOLD A SAVED LOCATION"
                       : (typing ? (picks.hidden > 0 ? "+" + picks.hidden + " MORE // KEEP TYPING TO NARROW, OR " : "") + "PICK A MATCH, THEN <font color='" + Theme.info + "'>PLOT ROUTE</font>" : status)
                 color: nv.navSelected !== "" || typing ? Theme.dimText : (/FAIL|ERROR|REQUIRED|DISARM|OFF/.test(status) ? Theme.bad : (/ROUTE LIVE/.test(status) ? Theme.ok : Theme.phosphor))
-                font.family: Theme.crtFont; font.pixelSize: Math.max(10, 18 * nv.s)
+                font.family: Theme.crtFont; font.pixelSize: Theme.crt(18)
             }
         }
     }
@@ -569,19 +736,26 @@ Item {
             width: parent.width - 32 * nv.s; height: parent.height - 66 * nv.s
             pad: 12 * nv.s
             readonly property real iw: width - pad * 2
+            readonly property real ih: height - pad * 2
+            // v117: rows from the text sizes; the name gets the rest, MASS LOCK goes if there isn't room
+            readonly property real hdrH: Theme.crt(18) * 1.2
+            readonly property real typeH: Theme.crt(22) * 1.25
+            readonly property real massH: Theme.crt(22) * 1.5
+            readonly property bool roomForMass: ih - 20 * nv.s - hdrH - typeH - massH >= Theme.crt(22) * 2.1
             Column {
                 x: 20 * nv.s; y: 10 * nv.s; width: insBezel.iw - 40 * nv.s
                 spacing: 2 * nv.s
-                Text { text: nv.inSysVisible ? "LOCKED TARGET" : "NO TARGET LOCKED"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(10, 18 * nv.s); font.letterSpacing: 1 * nv.s }
+                Text { text: nv.inSysVisible ? "LOCKED TARGET" : "NO TARGET LOCKED"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Theme.crt(18); font.letterSpacing: 1 * nv.s }
                 Text {
-                    width: parent.width; height: Math.max(30, 36 * nv.s) * 2.05
+                    width: parent.width
+                    height: Math.max(Theme.crt(22) * 1.1, Math.min(Theme.crt(36, 29) * 2.05, insBezel.ih - 20 * nv.s - insBezel.hdrH - insBezel.typeH - (insBezel.roomForMass ? insBezel.massH : 0)))
                     verticalAlignment: Text.AlignTop
                     wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
-                    fontSizeMode: Text.Fit; minimumPixelSize: Math.max(12, 24 * nv.s)
+                    fontSizeMode: Text.Fit; minimumPixelSize: Theme.crt(22)
                     lineHeight: 0.92
                     text: nv.inSysVisible ? String(bridge.navInSystemTargetName).toUpperCase() : "-"
                     color: nv.inSysVisible ? Theme.ok : Theme.dimText
-                    font.family: Theme.crtFont; font.pixelSize: Math.max(15, 36 * nv.s); font.letterSpacing: 2 * nv.s
+                    font.family: Theme.crtFont; font.pixelSize: Theme.crt(36, 29); font.letterSpacing: 2 * nv.s
                 }
                 Text {
                     width: parent.width; elide: Text.ElideRight
@@ -590,168 +764,20 @@ Item {
                             + (bridge.navInSystemTargetConfirmedStation ? " // CONFIRMED" : " // UNCONFIRMED")
                           : "TARGET A STATION IN ELITE'S NAV PANEL"
                     color: nv.inSysVisible ? (bridge.navInSystemTargetConfirmedStation ? Theme.ok : Theme.info) : Theme.dimText
-                    font.family: Theme.crtFont; font.pixelSize: Math.max(11, 22 * nv.s)
+                    font.family: Theme.crtFont; font.pixelSize: Theme.crt(22)
                 }
             }
             Item {
-                x: 20 * nv.s; width: insBezel.iw - 40 * nv.s; height: 30 * nv.s
-                y: insBezel.height - insBezel.pad * 2 - height - 10 * nv.s
+                visible: insBezel.roomForMass
+                x: 20 * nv.s; width: insBezel.iw - 40 * nv.s; height: insBezel.massH
+                y: insBezel.ih - height - 6 * nv.s
                 Rectangle { width: parent.width; height: 1; color: Theme.t("#337dff9c") }
-                Text { y: 6 * nv.s; text: "MASS LOCK"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(11, 22 * nv.s) }
+                Text { y: 6 * nv.s; text: "MASS LOCK"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Theme.crt(22) }
                 Text {
                     anchors.right: parent.right; y: 6 * nv.s
                     text: String(bridge.navMassLock || "-").toUpperCase()
                     color: String(bridge.navMassLock).toUpperCase() === "LOCKED" ? Theme.bad : Theme.ok
-                    font.family: Theme.crtFont; font.pixelSize: Math.max(11, 22 * nv.s)
-                }
-            }
-        }
-    }
-
-    // ================================================================= ROUTE LOG / SYSTEM INFO
-    // Selecting a system swaps the route log for a card about it. The card goes back to
-    // the log after 30 s, when the selection is cleared, a route is plotted, or the page changes.
-    Plate {
-        id: logPanel
-        x: planPanel.x; y: destPanel.y
-        width: nv.width - x; height: nv.midH
-        screwSize: 13 * nv.s
-        readonly property bool card: nv.infoName !== ""
-        Dymo { x: 26 * nv.s; y: 14 * nv.s; text: logPanel.card ? "SYSTEM INFO" : "ROUTE LOG" }
-        Bezel {
-            id: logBezel
-            x: 16 * nv.s; y: 50 * nv.s
-            width: parent.width - 32 * nv.s; height: parent.height - 66 * nv.s
-            pad: 12 * nv.s
-            readonly property real iw: width - pad * 2
-            readonly property real ih: height - pad * 2
-            PhosphorList {
-                id: rlog
-                visible: !logPanel.card
-                anchors.fill: parent; anchors.margins: 16 * nv.s
-                newestFirst: true
-                fontSize: Math.max(12, 22 * nv.s)
-                model: bridge.navHistory
-                delegate: LogRow {
-                    required property var modelData
-                    required property int index
-                    width: rlog.list.width
-                    opacity: Math.max(0.5, 1.0 - index * 0.06)
-                    readonly property string body: String(modelData.text || "")
-                    readonly property int cut: body.indexOf(" // ")
-                    fontSize: rlog.fontSize
-                    emphasize: index === 0
-                    timeW: 0.21; eventW: 0.30
-                    time: modelData.time
-                    event: cut >= 0 ? body.slice(0, cut) : body
-                    detail: cut >= 0 ? body.slice(cut + 4) : ""
-                    eventColor: nv.logColor(event)
-                }
-            }
-            Text {
-                visible: !logPanel.card && rlog.list.count === 0
-                anchors.centerIn: parent
-                text: "WAITING FOR TRAVEL EVENTS"
-                color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(12, 24 * nv.s)
-            }
-
-            // ---------- system info card
-            Item {
-                id: card
-                visible: logPanel.card
-                anchors.fill: parent; anchors.margins: 16 * nv.s
-                readonly property var info: bridge.navSystemInfo || ({})
-                readonly property bool mine: String(info.name || "").toUpperCase() === nv.infoName.toUpperCase()
-                readonly property var i: mine ? info : ({})
-                readonly property var rr: nv.routeRow(nv.infoName)
-                readonly property real fs: Math.max(11, 21 * nv.s)
-                readonly property string status: mine ? String(info.status || "") : "LOOKING UP"
-                function v(x) { return (x === undefined || x === null || String(x) === "") ? "-" : String(x).toUpperCase() }
-                function pop(n) {
-                    if (n === undefined || n === null) return "-"
-                    n = Number(n)
-                    if (n <= 0) return "NONE"
-                    if (n >= 1e9) return (n / 1e9).toFixed(1) + " BILLION"
-                    if (n >= 1e6) return (n / 1e6).toFixed(1) + " MILLION"
-                    if (n >= 1e3) return Math.round(n / 1e3) + " THOUSAND"
-                    return String(n)
-                }
-                readonly property string star: {
-                    var t = i.starType ? String(i.starType).toUpperCase().replace(" STAR", "") : ""
-                    if (t !== "") return t
-                    return rr ? (String(rr.row.starClass || "-") === "-" ? "UNKNOWN" : String(rr.row.starClass).toUpperCase() + " CLASS") : "-"
-                }
-                readonly property var scoop: i.scoopable !== undefined ? i.scoopable : (rr ? rr.row.scoopable : null)
-                readonly property string dist: {
-                    if (rr && rr.index === 0) return "YOU ARE HERE"
-                    var d = i.distanceLy !== undefined ? Number(i.distanceLy).toFixed(2) + " LY" : ""
-                    var j = rr && rr.index > 0 ? "JUMP " + rr.index : ""
-                    return d !== "" && j !== "" ? d + " // " + j : (d !== "" ? d : (j !== "" ? j : "-"))
-                }
-                readonly property string stations: {
-                    if (i.stationCount === undefined) return "-"
-                    var n = Number(i.stationCount)
-                    if (n === 0 || !i.stations || i.stations.length === 0) return n === 0 ? "NONE" : String(n)
-                    var f = i.stations[0]
-                    return n + " // NEAREST " + String(f.name).toUpperCase() + " (" + String(f.type).toUpperCase() + ") " + f.ls + " LS"
-                }
-
-                // header
-                Text {
-                    width: parent.width * 0.68; elide: Text.ElideRight
-                    text: nv.infoName.toUpperCase()
-                    color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: card.fs * 1.45; font.letterSpacing: 2 * nv.s
-                }
-                Text {
-                    anchors.right: parent.right; y: card.fs * 0.3
-                    text: card.status === "EDSM" ? "EDSM" : (card.status === "" ? "" : card.status + (card.rr ? " // ROUTE DATA" : ""))
-                    color: card.status === "EDSM" ? Theme.dimText : (card.status === "LOOKING UP" ? Theme.info : Theme.dimText)
-                    font.family: Theme.crtFont; font.pixelSize: card.fs * 0.85
-                }
-                Grid {
-                    y: card.fs * 1.9
-                    width: parent.width; columns: 2; columnSpacing: 20 * nv.s; rowSpacing: 1 * nv.s
-                    Repeater {
-                        model: [
-                            ["STAR", card.star, Theme.phosphor],
-                            ["SCOOP", card.scoop === null || card.scoop === undefined ? "UNKNOWN" : (card.scoop ? "YES" : "NO"),
-                             card.scoop === null || card.scoop === undefined ? Theme.dimText : (card.scoop ? Theme.ok : Theme.info)],
-                            ["DISTANCE", card.dist, Theme.phosphor],
-                            ["SECURITY", card.v(card.i.security), /ANARCHY|LOW/.test(card.v(card.i.security)) ? Theme.info : Theme.phosphor],
-                            ["ALLEGIANCE", card.v(card.i.allegiance), Theme.phosphor],
-                            ["GOVERNMENT", card.v(card.i.government), /ANARCHY/.test(card.v(card.i.government)) ? Theme.info : Theme.phosphor],
-                            ["ECONOMY", card.v(card.i.economy) + (card.i.secondEconomy ? " / " + card.v(card.i.secondEconomy) : ""), Theme.phosphor],
-                            ["POPULATION", card.pop(card.i.population), Theme.phosphor]
-                        ]
-                        Item {
-                            width: (card.width - 20 * nv.s) / 2; height: card.fs * 1.18
-                            Text { text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: card.fs * 0.85; anchors.verticalCenter: parent.verticalCenter }
-                            Text {
-                                x: parent.width * 0.38; width: parent.width * 0.62; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter
-                                text: modelData[1]; color: modelData[1] === "-" ? Theme.dimText : modelData[2]
-                                font.family: Theme.crtFont; font.pixelSize: card.fs
-                            }
-                        }
-                    }
-                }
-                Item {
-                    anchors.bottom: parent.bottom; anchors.bottomMargin: 6 * nv.s
-                    width: parent.width; height: card.fs * 1.2
-                    Text { text: "STATIONS"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: card.fs * 0.85; anchors.verticalCenter: parent.verticalCenter }
-                    Text {
-                        x: (card.width - 20 * nv.s) / 2 * 0.38; width: parent.width - x; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter
-                        text: card.stations; color: card.stations === "-" ? Theme.dimText : Theme.phosphor
-                        font.family: Theme.crtFont; font.pixelSize: card.fs
-                    }
-                }
-                // time left before the card goes back to the log
-                Rectangle {
-                    id: cardBar
-                    anchors.bottom: parent.bottom; height: Math.max(1, 2 * nv.s); color: Theme.ok; opacity: 0.35
-                    width: parent.width * frac
-                    property real frac: 1
-                    NumberAnimation on frac { id: cardAnim; from: 1; to: 0; duration: nv.infoMs; running: false }
-                    Connections { target: nv; function onInfoNameChanged() { if (nv.infoName !== "") { cardAnim.restart() } else cardAnim.stop() } }
+                    font.family: Theme.crtFont; font.pixelSize: Theme.crt(22)
                 }
             }
         }
@@ -876,7 +902,7 @@ Item {
             x: 26 * nv.s + (actionPanel.keyW + actionPanel.keyGap) * 4 + actionPanel.divW + actionPanel.keyGap
             y: actionPanel.keyY - height - 6 * nv.s
             text: "SAVED LOCATIONS // PRESS TO PLOT // HOLD 2 SEC TO SAVE"
-            color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(8, 13 * nv.s); font.letterSpacing: 3 * nv.s
+            color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(12, 13 * nv.s); font.letterSpacing: 3 * nv.s
         }
 
         // CANCEL: pinned far right

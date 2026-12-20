@@ -39,7 +39,7 @@ COOKIE_MAX_AGE = 400 * 24 * 3600
 MAX_DEVICES = 12
 MAX_STREAMS = 8
 LIVE_INTERVAL_S = 0.25
-LIVE_HEARTBEAT_S = 15.0
+LIVE_HEARTBEAT_S = 5.0     # v126: was 15 s (the deck calls the link lost after 20 s without a word)
 PAIR_FAILS_PER_IP = 5            # wrong codes from one address ...
 PAIR_FAIL_WINDOW_S = 600.0       # ... within 10 minutes blocks that address for the window
 PAIR_FAILS_ROTATE = 20           # this many wrong codes in total makes a new code
@@ -48,6 +48,9 @@ KEY_BURST_WINDOW_S = 2.0         # ... per 2 seconds (CANCEL is never limited)
 LAYOUT_MAX_BYTES = 8192
 
 # command -> allowed extra fields {name: max length}. The Bridge's own /command checks the values again.
+# v146: optional fields a phone command may carry (passed through only when present and clean)
+REMOTE_OPTIONAL = {"nav_plot": {"station": 120, "purpose": 80}}
+
 REMOTE_COMMANDS: dict[str, dict[str, int]] = {
     # flight deck
     "dock": {}, "launch": {}, "clear": {}, "cancel": {}, "deck_boost": {},
@@ -60,6 +63,11 @@ REMOTE_COMMANDS: dict[str, dict[str, int]] = {
     "combat_fighter_1": {}, "combat_fighter_2": {}, "combat_fighter_recall": {},
     "combat_wing_target_1": {}, "combat_wing_target_2": {}, "combat_wing_target_3": {},
     "combat_navlock_1": {}, "combat_navlock_2": {}, "combat_navlock_3": {},
+    # colony (v126): DELIVER and the supply search behind NEXT STEP (plots use nav_plot)
+    "colony_deliver": {}, "colonization_supply_search": {"commodity": 180, "quantity": 20},
+    # trade (v132): FIND BEST TRADE and picking a row from its list (the engine checks the numbers)
+    "trade_best_search": {"max_start_ly": 8, "max_leg_ly": 8, "max_ls": 8, "min_runs": 8},
+    "trade_best_use_index": {"index": 4},
 }
 
 # state sent to devices: exact keys and key prefixes; anything else stays on the PC
@@ -68,12 +76,20 @@ STATE_KEYS = {
     "destination", "commander", "pilotPlace", "pips", "cargo", "cargoUsed", "cargoCapacity",
     "recentEvents", "eliteTelemetryState", "eliteControlsReady", "eliteControlReason", "controlOwner",
     "commandOutcome", "serviceOutcome", "egressPhase", "integrationVersion", "backendVersion",
+    # v131: TRADE page (named keys only; the big best/route/market lists stay on the PC)
+    "tradeCommodity", "tradeBuySystem", "tradeBuyStation", "tradeSellSystem", "tradeSellStation",
+    "tradeEstimatedProfitCycle", "tradePlannedCargo", "tradeLoopEnabled", "tradeLoopStatus",
+    "tradeRunTargetCycles", "tradeRunCompletedCycles", "tradeTripProfit", "tradeTripCycles",
+    "tradeTripTons", "tradeLedgerRows", "tradeStolenAboard",
+    # v132: best trades list (a short list of dicts) and the market where you're docked
+    "tradeBestRows", "tradeBestBusy", "tradeBestStatus", "tradeMarketStation", "tradeMarketSystem",
+    "tradeMarketBuy", "tradeMarketSell", "tradeMarketStock", "tradeMarketDemand",
 }
 STATE_PREFIXES = ("ship", "fsd", "nav", "route", "combat", "nextStar", "hull", "fuel", "shield",
-                  "gear", "hardpoints", "alert", "scoop", "docking")
+                  "gear", "hardpoints", "alert", "scoop", "docking", "colonization")   # v126: colonization
 STATE_DENY_PARTS = ("dir", "path", "file", "api", "token", "secret", "password")
 
-LAYOUT_IDS = {"simple", "split", "command", "grid", "fulldeck"}
+LAYOUT_IDS = {"simple", "split", "command", "grid", "fulldeck", "colony", "flying", "combat", "route", "trade"}   # v126 colony, v128 setups
 EFFECTS = {"on", "low", "off"}          # v102: each device's EFFECTS, kept here (not in the browser)
 ORIENTATIONS = {"landscape", "portrait"}
 
@@ -464,6 +480,10 @@ class AnyScreen:
             if not val or len(val) > max_len or any(ord(ch) < 32 for ch in val):
                 return 400, {"ok": False, "error": f"valid {field} required"}
             body[field] = val
+        for field, max_len in REMOTE_OPTIONAL.get(command, {}).items():      # v146: optional extras
+            val = str(data.get(field) or "").strip()
+            if val and len(val) <= max_len and not any(ord(ch) < 32 for ch in val):
+                body[field] = val
         with self.lock:
             if not self._key_allowed_now(dev_id, command):
                 return 429, {"ok": False, "error": "too many keys, slow down"}
@@ -713,7 +733,9 @@ class AnyScreen:
                             self.wfile.flush()
                             last, last_sent = payload, now
                         elif now - last_sent >= LIVE_HEARTBEAT_S:
-                            self.wfile.write(b": ping\n\n")
+                            # v126: a named event, not an SSE comment: a browser never shows comments to the page,
+                            # so with Elite closed (state not changing) the deck thought the Bridge was gone
+                            self.wfile.write(b"event: ping\ndata: {}\n\n")
                             self.wfile.flush()
                             last_sent = now
                         time.sleep(LIVE_INTERVAL_S)

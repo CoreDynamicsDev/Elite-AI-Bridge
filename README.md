@@ -2,7 +2,7 @@
   <img src="branding/Elite_AI_Bridge_Icon.png" alt="Elite AI Bridge" width="128">
 </p>
 
-# Elite AI Bridge 2.0
+# Elite AI Bridge 2.1
 
 Elite AI Bridge is a free, independent Windows companion application for **Elite Dangerous**.
 It turns a second screen into a retro command deck: live ship and game information,
@@ -27,15 +27,27 @@ Only download the installer from there.
 - **Navigation:** follows the route you are flying, with fuel stars and bookmarks.
 - **Colonization:** construction progress, what is left to haul, where to buy it (with the kind of
   place and which body it's on), last-load amounts, and loads, trips and pace called out by voice.
-- **Commander:** ranks, career totals, this session, and a few odd stats.
+  A NEXT STEP screen says what to buy, how much and where, picking stations your ship can land
+  at. DELIVER hands the whole hold to the site in one press, and the voice warns you when you buy
+  cargo the site doesn't need.
+- **Commander:** ranks, career totals, this session, and a few odd stats. The Debrief shows what
+  you earned per hour, net per hour, colony deliveries and tons hauled.
 - **Mining:** a verdict on every rock you prospect, your haul and where to sell it, ring
   hotspots near you, and surface mining in the Rhino with your raw materials.
 - **Engineering:** the engineered modules on your ship and in storage, your engineers,
   and your manufactured and encoded materials.
 - **Any Screen:** the command deck on a tablet, phone or second PC on your home network, in
-  its web browser. Pair once with a code or QR code; off until you turn it on.
+  its web browser, with ready-made setups for flying, colony, trade, combat and routes. Pair once
+  with a code or QR code; off until you turn it on.
 - **In-game overlay:** a small click-through panel over Elite (borderless or windowed mode).
-- **Ship voice:** spoken alerts and callouts, generated locally on your PC.
+- **Ship voice:** spoken alerts and callouts, generated locally on your PC. Two voice engines:
+  Supertonic, and Kokoro with ten more voices: five women and five men, American and British
+  (a one-time download when you pick it).
+- **Automation:** Dock, Launch, Clear and Jump, station services, and AUTO HONK, which scans
+  each new system with your Discovery Scanner after a jump (off by default).
+- **Vest and more:** bHaptics TactSuit vests on Setup > DEVICES. Feel boosts, jumps, hits, docking
+  and the game's own sound. Off by default.
+- **Easy to read:** bigger text on every page, sized for 1080p and smaller screens.
 - **Setup wizard and guided tours:** every page has a short spoken tour on its ? key.
 - **Screen colours and holidays:** ten screen colours, and seasonal decorations through
   the year (off by default, follows the date once turned on).

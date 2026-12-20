@@ -64,7 +64,7 @@ Item {
         Text {
             visible: tile.p && !tile.p.earned
             anchors.centerIn: art
-            text: "LOCKED"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(10, 16 * pp.s)
+            text: "LOCKED"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Theme.crt(16)
         }
         Rectangle {
             visible: tile.onHeader
@@ -77,7 +77,7 @@ Item {
             width: parent.width - 8 * pp.s; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
             text: tile.p ? tile.p.name : ""
             color: tile.p && tile.p.earned ? Theme.phosphor : Theme.dimText
-            font.family: Theme.crtFont; font.pixelSize: Math.max(10, 17 * pp.s)
+            font.family: Theme.crtFont; font.pixelSize: Theme.crt(17)
         }
         MouseArea { id: ta; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                     onClicked: { pp.selectedKey = tile.p.key; Theme.cue("tick") } }
@@ -109,15 +109,15 @@ Item {
                 Column {
                     id: boardCol
                     width: board.width; spacing: 12 * pp.s
-                    Text { text: "SUPPORTER"; color: Theme.phosphor; opacity: 0.7; font.family: Theme.crtFont; font.pixelSize: Math.max(14, 24 * pp.s) }
+                    Text { text: "SUPPORTER"; color: Theme.phosphor; opacity: 0.7; font.family: Theme.crtFont; font.pixelSize: Theme.crt(24) }
                     Grid {
                         columns: board.cols; columnSpacing: 10 * pp.s; rowSpacing: 10 * pp.s
                         Repeater { model: pp.supporter
                                    Tile { width: board.tw; height: board.tw * 1.12; p: modelData } }
                     }
-                    Text { text: "ACHIEVEMENTS"; color: Theme.phosphor; opacity: 0.7; font.family: Theme.crtFont; font.pixelSize: Math.max(14, 24 * pp.s) }
+                    Text { text: "ACHIEVEMENTS"; color: Theme.phosphor; opacity: 0.7; font.family: Theme.crtFont; font.pixelSize: Theme.crt(24) }
                     Text { visible: pp.achievements.length === 0; width: parent.width; wrapMode: Text.WordWrap
-                           text: "NONE YET."; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(10, 16 * pp.s) }
+                           text: "NONE YET."; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Theme.crt(16) }
                     Grid {
                         columns: board.cols; columnSpacing: 10 * pp.s; rowSpacing: 10 * pp.s
                         Repeater { model: pp.achievements
@@ -161,7 +161,7 @@ Item {
             x: 16 * pp.s; y: 58 * pp.s
             width: parent.width - 32 * pp.s; height: parent.height - y - 18 * pp.s
             pad: 12 * pp.s
-            readonly property real fs: Math.max(13, Math.min(26 * pp.s, height / 16))
+            readonly property real fs: Math.max(Theme.minCrt, Math.min(26 * pp.s, height / 16))
             Column {
                 x: cb.width * 0.06 + 14 * pp.s; y: cb.height * 0.06 + 10 * pp.s
                 width: cb.width - 2 * x
@@ -200,7 +200,7 @@ Item {
                               : String(pp.sel.how || "").toUpperCase())
                            : String(pp.sel.how || "").toUpperCase())
                     color: Theme.phosphor; opacity: 0.85
-                    font.family: Theme.crtFont; font.pixelSize: cb.fs * 0.85; lineHeight: 1.1
+                    font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, cb.fs * 0.85); lineHeight: 1.1
                 }
                 // only until a code is in
                 Text {
@@ -208,7 +208,7 @@ Item {
                     width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
                     topPadding: cb.fs * 0.6
                     text: "GOT A CODE BY EMAIL? PRESS SUPPORTER CODE BELOW."
-                    color: Theme.info; font.family: Theme.crtFont; font.pixelSize: cb.fs * 0.85
+                    color: Theme.info; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, cb.fs * 0.85)
                 }
             }
         }

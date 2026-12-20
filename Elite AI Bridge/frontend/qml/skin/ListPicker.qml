@@ -52,7 +52,7 @@ Item {
         Text {
             anchors.right: parent.right; anchors.rightMargin: 10 * lp.s; anchors.verticalCenter: parent.verticalCenter
             text: drop.opened ? "▲" : "▼"; color: Theme.dimText
-            font.pixelSize: Math.max(9, parent.height * 0.32)
+            font.pixelSize: Math.max(12, parent.height * 0.32)
         }
         MouseArea { id: fieldMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                     onClicked: { if (drop.opened) drop.close(); else { Theme.cue("click"); drop.open() } } }

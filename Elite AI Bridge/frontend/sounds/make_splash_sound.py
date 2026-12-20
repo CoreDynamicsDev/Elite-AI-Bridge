@@ -4,7 +4,7 @@ synced to every typed character on screen; the power-up is a thump, mains hum, C
 whine, relays and static. No pitch sweeps, pings or chimes.
 
 2026-12-06: keys are now key_heavy (sample H). 2026-10-28: the shipped sound is variant ABED (A plus a low bed built from the sting's own chord
-from 0.6 to 8.2 s, handing off into the sting).
+from 0.6 to 8.2 s, handing off into the sting). the developer approved it.
 
 Timed to boot_splash.py's 15 s story. Writes:
   splash_boot.wav  0.0 .. 14.2 s   (plays when the story clock starts)
@@ -69,7 +69,7 @@ def key_click(strength=1.0, space=False):
     return s * v
 
 
-# 2026-12-06: keyboard sample H ("F heavy", desk style,
+# 2026-12-06: the developer picked keyboard sample H ("F heavy", Sound_Samples\make_keys3.py, desk style,
 # weight 1.7): short broadband ticks and clacks with no pitched body (the old knock's sines read as
 # drums), a broad low thud for heavy keycaps, a quieter release. Same timing as key_click.
 from scipy.signal import iirpeak, lfilter

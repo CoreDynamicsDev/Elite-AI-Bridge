@@ -56,7 +56,7 @@ Item {
                 Text {
                     anchors.centerIn: parent; anchors.verticalCenterOffset: half.pressed ? 1 * pair.u : -1 * pair.u
                     text: modelData.label
-                    font.family: Theme.labelFont; font.weight: Font.Bold; font.pixelSize: 15 * pair.u; font.letterSpacing: 2 * pair.u
+                    font.family: Theme.labelFont; font.weight: Font.Bold; font.pixelSize: Math.max(Theme.minNote, 15 * pair.u); font.letterSpacing: Math.min(2 * pair.u, 1.5)   // v177: never tiny
                     color: half.glowing ? (face.isOn ? "#eaffef" : "#fff3d6") : (pair.available ? "#d9d4c4" : "#6d6a60")
                 }
             }

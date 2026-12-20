@@ -1,6 +1,6 @@
-ELITE AI BRIDGE 2.1.0 - INSTALLER SOURCE
+ELITE AI BRIDGE 2.1.1 - INSTALLER SOURCE
 
-This source package contains the 2.1.0 build: the 2.0 retro redesign, setup wizard,
+This source package contains the 2.1.1 build: the 2.0 retro redesign, setup wizard,
 guided tours, in-game overlay and the Supertonic local voice, the 2.0.1 fixes
 (ELITE lamp at the main menu, old colony sites) and update notice, the 2.0.2 FLEET view
 on the Commander page, the 2.0.3 changes (update check on every start, working voice
@@ -19,13 +19,17 @@ without a countdown, one AppData folder for every version) and the 2.1.0 changes
 the command deck on a tablet, phone or second PC on the home network; colony place, body and
 last-load amounts; trips left and pace by voice; Stop and Search callouts; DOCK KEY BOOSTS IN
 switch; bigger tabs; route plot freeze fix; docking and Clear + Jump fixes for slow PCs; PC
-specs in the support file).
+specs in the support file) and the 2.1.1 changes (bigger, easier to read text on every page;
+Colony NEXT STEP screen, DELIVER key and wrong-cargo warning; Any Screen colony and trade setups;
+bHaptics TactSuit vest on the new Setup > DEVICES page; AUTO HONK; Debrief earnings per hour;
+Kokoro voice engine with ten more voices and one-click install; Elite hotkey clash warning; the installer clears
+the old version's program files before copying the new ones).
 Python bytecode caches are not part of the release source.
 
 COMPILE ON WINDOWS
 1. Install Inno Setup 6 if it is not already installed.
 2. Double-click BUILD_INSTALLER.bat.
-3. Finished installer: Output\Elite_AI_Bridge_Setup_2.1.0.exe
+3. Finished installer: Output\Elite_AI_Bridge_Setup_2.1.1.exe
 
 TEST BEFORE UPLOAD
 Install the generated EXE on a Windows user account that has never run the Bridge
@@ -34,6 +38,9 @@ and check:
 - The ship voice speaks (Setup > Status shows the voice as ready).
 - The taskbar and shortcuts show the Elite AI Bridge icon.
 - With an OpenAI key: paste it in the wizard, push to talk and get an answer.
+- Upgrade (2.1.1 clears old program files): with 2.1.0 installed, put any small file in
+  %LOCALAPPDATA%\Programs\Elite AI Bridge\backend, run the new installer, and check the file is
+  gone while your settings (Setup pages, colony sites, voice choice) are still there.
 
 Do not replace the public release until the generated installer has passed that test.
 

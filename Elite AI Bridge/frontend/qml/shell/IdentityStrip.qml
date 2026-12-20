@@ -20,7 +20,7 @@ Item {
     RowLayout {
         anchors.fill: parent
         anchors.leftMargin: 30 * strip.s; anchors.rightMargin: 30 * strip.s
-        anchors.topMargin: 30 * strip.s; anchors.bottomMargin: 14 * strip.s
+        anchors.topMargin: 24 * strip.s; anchors.bottomMargin: 8 * strip.s
         spacing: 18 * strip.s
         Repeater {
             model: [
@@ -35,18 +35,18 @@ Item {
                 Layout.preferredWidth: modelData[2] * 100
                 Bezel {
                     anchors.fill: parent
-                    pad: 6 * strip.s
+                    pad: 4 * strip.s
                     Text {
                         x: 16 * strip.s; anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - 28 * strip.s
                         text: String(modelData[1] || "-").toUpperCase()
                         color: index === 4 ? strip.stateColor(modelData[1]) : Theme.phosphor
-                        font.family: Theme.crtFont; font.pixelSize: Math.max(16, 40 * strip.s); font.letterSpacing: 2 * strip.s
-                        fontSizeMode: Text.HorizontalFit; minimumPixelSize: Math.max(12, 26 * strip.s)
+                        font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, Math.min(40 * strip.s, parent.height * 0.74)); font.letterSpacing: 2 * strip.s
+                        fontSizeMode: Text.HorizontalFit; minimumPixelSize: Theme.minCrt
                         elide: Text.ElideRight; maximumLineCount: 1
                     }
                 }
-                Dymo { x: 10 * strip.s; y: -20 * strip.s; text: modelData[0]; small: true }
+                Dymo { x: 10 * strip.s; y: -18 * strip.s; text: modelData[0]; small: true }
             }
         }
     }

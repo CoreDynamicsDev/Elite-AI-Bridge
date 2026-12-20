@@ -60,6 +60,19 @@ files, or close the Bridge. Each device's layout and screen effects choice is sa
 Nothing is sent to the internet and no Core Dynamics Dev or third-party server is involved.
 FORGET, FORGET ALL or turning Any Screen off removes paired devices and what they saved.
 
+## Kokoro voice (optional)
+Nothing extra is downloaded unless you pick the KOKORO voice engine. When you do, the Bridge
+installs three Python packages (kokoro-onnx, espeakng-loader and phonemizer) from PyPI
+(pypi.org) into its own runtime, then downloads the Kokoro voice files from the Elite AI Bridge
+Voices mirror on GitHub (or, if that fails, from the kokoro-onnx project's release). After that
+Kokoro runs on your PC with no internet.
+
+## bHaptics vest (optional)
+The vest is off until you turn it on in Setup > DEVICES. While it is on, the Bridge talks to the
+bHaptics Player program on your own PC (127.0.0.1, port 15881). With GAME SOUND on, it listens to
+your PC's sound output on your PC to time the vibrations, and checks whether your own Elite boost,
+FSD and supercruise keys are pressed. Nothing is recorded, saved or sent anywhere.
+
 ## Diagnostics
 Diagnostic/support exports (Setup > Status > MAKE SUPPORT FILE) may contain technical information such as application state,
 settings, logs, hardware/control names, game-state information, or local file paths.

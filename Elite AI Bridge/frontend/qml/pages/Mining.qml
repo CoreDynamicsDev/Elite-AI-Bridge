@@ -1,4 +1,4 @@
-// MINING (page 13). 2026-10-25, first version, built from real mining runs.
+// MINING (page 13). 2026-10-25, first version, built from the developer's first mining runs.
 // RING MINING: the last prospector results with a MINE / MAYBE / SKIP call (value per ton of rock
 // from the best nearby sell price), this run's haul, hold + limpets + kit check, where to sell what's
 // in the hold, and the rings you know about with any hotspots you mapped.
@@ -99,7 +99,7 @@ Item {
                        font.pixelSize: Math.max(22, 64 * mn.s); font.letterSpacing: 10 * mn.s; font.bold: true }
             }
             Text { anchors.horizontalCenter: parent.horizontalCenter; text: stamp.note; color: Theme.info
-                   font.family: Theme.crtFont; font.pixelSize: Math.max(10, 18 * mn.s); font.letterSpacing: 2 * mn.s }
+                   font.family: Theme.crtFont; font.pixelSize: Theme.crt(18); font.letterSpacing: 2 * mn.s }
         }
     }
     property int pick: -1               // a tapped ROCKS CHECKED tile; -1 = the latest rock
@@ -208,9 +208,9 @@ Item {
     readonly property real holdH: bodyH * 0.29
 
     component Caption: Text {
-        color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(8, 13 * mn.s); font.letterSpacing: 3 * mn.s
+        color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(12, 13 * mn.s); font.letterSpacing: 3 * mn.s
     }
-    component Crt: Text { color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: Math.max(11, 22 * mn.s) }
+    component Crt: Text { color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: Theme.crt(22) }
 
     // ================================================================= RING MINING
     Item {
@@ -233,9 +233,11 @@ Item {
                 id: pBezel
                 x: 16 * mn.s; y: 50 * mn.s; width: parent.width - 32 * mn.s; height: parent.height - 66 * mn.s
                 pad: 12 * mn.s
-                readonly property real fs: Math.max(11, 22 * mn.s)
+                readonly property real fs: Math.max(Theme.minCrt, Math.min(Theme.crt(26, 21), (height - 24 * mn.s) / 11))   // v121: was crt(22); bigger when the panel has the height
                 readonly property real iw: width - pad * 2
                 readonly property real ih: height - pad * 2
+                TextMetrics { id: pMet; font.family: Theme.crtFont; font.pixelSize: pBezel.fs; text: "0000000000" }
+                readonly property real cw: pMet.advanceWidth / 10
 
                 // latest rock
                 Item {
@@ -249,12 +251,13 @@ Item {
                           width: parent.width - x; elide: Text.ElideRight
                           text: !mn.rock ? "" : (mn.rock.verdict === "CORE" ? "MOTHERLODE: " + mn.up(mn.rock.motherlode)
                                 : (mn.rock.score > 0 ? "WORTH ABOUT " + mn.compact(mn.rock.score) + " PER TON YOU MINE" : "CHECKING PRICES"))
-                          color: Theme.dimText; font.pixelSize: pBezel.fs * 0.95 }
+                          color: Theme.dimText; font.pixelSize: Math.max(Theme.minCrt, pBezel.fs * 0.95) }
                     Crt { anchors.left: vText.right; anchors.leftMargin: 22 * mn.s; anchors.bottom: vText.bottom; anchors.bottomMargin: 18 * mn.s
+                          width: parent.width - x; elide: Text.ElideRight
                           text: !mn.rock ? "" : mn.rock.content + " CONTENT  //  "
                                 + (mn.rock.verdict === "CORE" ? "CRACK IT" : "LASER ANYWHERE ON IT")
                                 + (Number(mn.rock.remaining) < 99.5 ? "  //  ALREADY MINED, " + Math.round(mn.rock.remaining) + "% LEFT" : "")
-                          color: Theme.phosphor; font.pixelSize: pBezel.fs * 0.95 }
+                          color: Theme.phosphor; font.pixelSize: Math.max(Theme.minCrt, pBezel.fs * 0.95) }
                     Asteroid {
                         id: rockArt
                         readonly property real topY: vText.y + vText.height + 4 * mn.s
@@ -273,12 +276,17 @@ Item {
                             Item {
                                 required property var modelData
                                 width: parent.width; height: pBezel.fs * 1.55
-                                Crt { width: parent.width * 0.36; elide: Text.ElideRight; text: mn.up(modelData.name)
+                                // v121: % and price get the characters they need, the name and bar share the rest
+                                readonly property real numW: pBezel.cw * 13
+                                readonly property real restW: Math.max(0, width - numW)
+                                readonly property bool barOn: restW > pBezel.cw * 17
+                                Crt { width: parent.barOn ? parent.restW * 0.52 : parent.restW - pBezel.cw; elide: Text.ElideRight; text: mn.up(modelData.name)
                                       anchors.verticalCenter: parent.verticalCenter; color: Number(modelData.price) >= 30000 ? Theme.ok : Theme.phosphor }
-                                BlockBar { x: parent.width * 0.37; width: parent.width * 0.33; height: pBezel.fs * 0.55; anchors.verticalCenter: parent.verticalCenter
+                                BlockBar { x: parent.restW * 0.54; width: parent.restW * 0.44; height: pBezel.fs * 0.55; anchors.verticalCenter: parent.verticalCenter
+                                           visible: parent.barOn
                                            segments: 20; value: Math.min(1, Number(modelData.pct) / 60)
                                            color: Number(modelData.price) >= 30000 ? Theme.ok : Theme.info }
-                                Crt { x: parent.width * 0.72; anchors.verticalCenter: parent.verticalCenter; text: Number(modelData.pct).toFixed(1) + "%" }
+                                Crt { x: parent.restW; width: pBezel.cw * 6.5; horizontalAlignment: Text.AlignRight; anchors.verticalCenter: parent.verticalCenter; text: Number(modelData.pct).toFixed(1) + "%" }
                                 Crt { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                                       text: Number(modelData.price) > 0 ? mn.compact(modelData.price) : "?"; color: Theme.dimText }
                             }
@@ -305,14 +313,14 @@ Item {
                     x: 18 * mn.s; anchors.bottom: parent.bottom; anchors.bottomMargin: 10 * mn.s
                     spacing: 10 * mn.s
                     Crt { anchors.verticalCenter: parent.verticalCenter; text: "LOOKING FOR"; color: Theme.dimText
-                          font.pixelSize: pBezel.fs * 0.8; font.letterSpacing: 2 * mn.s }
+                          font.pixelSize: Math.max(Theme.minCrt, pBezel.fs * 0.8); font.letterSpacing: 2 * mn.s }
                     Repeater {
                         model: mn.wanted
                         Rectangle {
                             required property var modelData
                             height: pBezel.fs * 1.5; width: wl.implicitWidth + 30 * mn.s; radius: 3 * mn.s
                             color: Qt.rgba(Theme.ok.r, Theme.ok.g, Theme.ok.b, 0.14); border.color: Theme.ok; border.width: 1
-                            Crt { id: wl; anchors.centerIn: parent; text: mn.up(parent.modelData) + "  x"; color: Theme.ok; font.pixelSize: pBezel.fs * 0.85 }
+                            Crt { id: wl; anchors.centerIn: parent; text: mn.up(parent.modelData) + "  x"; color: Theme.ok; font.pixelSize: Math.max(Theme.minCrt, pBezel.fs * 0.85) }
                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: mn.toggleWanted(parent.modelData) }
                         }
                     }
@@ -320,7 +328,7 @@ Item {
                         height: pBezel.fs * 1.5; width: al.implicitWidth + 30 * mn.s; radius: 3 * mn.s
                         visible: mn.wanted.length < 3
                         color: "transparent"; border.color: Theme.dimText; border.width: 1
-                        Crt { id: al; anchors.centerIn: parent; text: mn.wanted.length ? "+ ADD" : "+ PICK A MATERIAL"; color: Theme.dimText; font.pixelSize: pBezel.fs * 0.85 }
+                        Crt { id: al; anchors.centerIn: parent; text: mn.wanted.length ? "+ ADD" : "+ PICK A MATERIAL"; color: Theme.dimText; font.pixelSize: Math.max(Theme.minCrt, pBezel.fs * 0.85) }
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: mn.pickerOpen = true }
                     }
                 }
@@ -337,7 +345,7 @@ Item {
                     readonly property int hidden: Math.max(0, mn.materialTiles.length - 9)
                     Crt { id: tHead; width: parent.width; elide: Text.ElideRight
                           text: "ROCKS CHECKED  " + tileBox.checked + "   //   " + (tileBox.worth > 0 ? tileBox.worth + " WORTH MINING" : "NONE WORTH MINING YET")
-                          color: tileBox.worth > 0 ? Theme.ok : Theme.dimText; font.pixelSize: pBezel.fs * 0.95; font.letterSpacing: 2 * mn.s }
+                          color: tileBox.worth > 0 ? Theme.ok : Theme.dimText; font.pixelSize: Math.max(Theme.minCrt, pBezel.fs * 0.95); font.letterSpacing: 2 * mn.s }
                     Grid {
                         id: tiles
                         y: tHead.height + 14 * mn.s
@@ -365,16 +373,16 @@ Item {
                                       text: (tile.rk.motherlode ? "CORE " : "") + mn.up(tile.modelData.name)
                                             + (tile.modelData.count > 1 ? "  x" + tile.modelData.count : "") }
                                 Crt { anchors.left: parent.left; anchors.leftMargin: 6 * mn.s; anchors.top: parent.top; anchors.topMargin: 2 * mn.s
-                                      visible: !!tile.rk.wanted; text: "ON YOUR LIST"; color: tile.vc; opacity: 0.8; font.pixelSize: pBezel.fs * 0.6 }
+                                      visible: !!tile.rk.wanted; text: "ON YOUR LIST"; color: tile.vc; opacity: 0.8; font.pixelSize: Math.max(Theme.minCrt, pBezel.fs * 0.6) }
                                 Crt { anchors.right: parent.right; anchors.rightMargin: 6 * mn.s; anchors.top: parent.top; anchors.topMargin: 2 * mn.s
-                                      visible: tile.hasNewest; text: "NEW"; color: tile.vc; opacity: 0.7; font.pixelSize: pBezel.fs * 0.6 }
+                                      visible: tile.hasNewest; text: "NEW"; color: tile.vc; opacity: 0.7; font.pixelSize: Math.max(Theme.minCrt, pBezel.fs * 0.6) }
                                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                             onClicked: mn.pick = (mn.shownIndex === tile.index) ? -1 : (tile.index === 0 ? -1 : tile.index) }
                             }
                         }
                     }
                     Crt { visible: tileBox.hidden > 0; y: tiles.y + tiles.height + 8 * mn.s
-                          width: parent.width; horizontalAlignment: Text.AlignRight; color: Theme.dimText; font.pixelSize: pBezel.fs * 0.75
+                          width: parent.width; horizontalAlignment: Text.AlignRight; color: Theme.dimText; font.pixelSize: Math.max(Theme.minCrt, pBezel.fs * 0.75)
                           text: "+" + tileBox.hidden + " MORE MATERIALS, ALL " + (mn.materialTiles.slice(9).some(function (x) { return x.r.verdict === "MAYBE" || x.r.verdict === "?" }) ? "MAYBE OR SKIP" : "SKIP") }
                 }
             }
@@ -394,7 +402,8 @@ Item {
                 id: rBezel
                 x: 16 * mn.s; y: 50 * mn.s; width: parent.width - 32 * mn.s; height: parent.height - 66 * mn.s
                 pad: 12 * mn.s
-                readonly property real fs: Math.max(11, 20 * mn.s)
+                // v121: rows fill the panel (room for 4 rings), never below the floor
+                readonly property real fs: Math.max(Theme.crt(20), Math.min(Theme.crt(28, 22), (height - pad * 2 - 16 * mn.s) / (Math.max(4, mn.ringData.length) * 2.45)))
                 PhosphorList {
                     id: ringList
                     x: 14 * mn.s; y: 8 * mn.s; width: rBezel.width - rBezel.pad * 2 - 28 * mn.s; height: rBezel.height - rBezel.pad * 2 - 16 * mn.s
@@ -415,9 +424,9 @@ Item {
                         Crt { x: ringRow.textW * 0.5; y: 2 * mn.s; width: ringRow.textW * 0.3; elide: Text.ElideRight; font.pixelSize: rBezel.fs
                               text: (ringRow.modelData.reserve ? ringRow.modelData.reserve + " " : "") + ringRow.modelData.cls
                               color: ringRow.modelData.reserve === "PRISTINE" ? Theme.ok : Theme.phosphor }
-                        Crt { x: ringRow.textW - width; y: 2 * mn.s; font.pixelSize: rBezel.fs * 0.9; color: Theme.dimText
+                        Crt { x: ringRow.textW - width; y: 2 * mn.s; font.pixelSize: Math.max(Theme.minCrt, rBezel.fs * 0.9); color: Theme.dimText
                               text: Number(ringRow.modelData.ly) <= 0 || ringRow.modelData.here ? "THIS SYSTEM" : Number(ringRow.modelData.ly).toFixed(1) + " LY" }
-                        Crt { y: rBezel.fs * 1.1; width: ringRow.textW; elide: Text.ElideRight; font.pixelSize: rBezel.fs * 0.78
+                        Crt { y: rBezel.fs * 1.1; width: ringRow.textW; elide: Text.ElideRight; font.pixelSize: Math.max(Theme.minCrt, rBezel.fs * 0.78)
                               color: ringRow.modelData.wanted ? Theme.ok : (ringRow.modelData.mapped ? Theme.info : Theme.dimText)
                               text: (ringRow.modelData.wanted ? "ON YOUR LIST  " + ringRow.modelData.wantedHot + "  //  "
                                      : (ringRow.modelData.mapped ? "HOTSPOTS  " + ringRow.modelData.hotspots + "  //  " : "NOT MAPPED  //  "))
@@ -428,7 +437,7 @@ Item {
                             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                             width: 92 * mn.s; height: rBezel.fs * 1.6; radius: 3 * mn.s
                             color: "transparent"; border.color: ringRow.modelData.wanted ? Theme.ok : Theme.t("#557dff9c"); border.width: 1
-                            Crt { anchors.centerIn: parent; text: "PLOT"; font.pixelSize: rBezel.fs * 0.85
+                            Crt { anchors.centerIn: parent; text: "PLOT"; font.pixelSize: Math.max(Theme.minCrt, rBezel.fs * 0.85)
                                   color: ringRow.modelData.wanted ? Theme.ok : Theme.phosphor }
                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                         onClicked: { bridge.plotMiningRing(ringRow.index); mn.notice("ROUTE", "PLOTTING TO " + mn.up(ringRow.modelData.system), "info") } }
@@ -455,23 +464,30 @@ Item {
                 id: hBezel
                 x: 16 * mn.s; y: 50 * mn.s; width: parent.width - 32 * mn.s; height: parent.height - 66 * mn.s
                 pad: 12 * mn.s
-                readonly property real fs: Math.max(11, 20 * mn.s)
+                // v121: grows to fill (totals + at least 3 haul rows), never below the floor
+                readonly property real fs: Math.max(Theme.crt(20), Math.min(Theme.crt(28, 22), (height - pad * 2 - 30 * mn.s) / (Math.max(3, mn.haulData.length) * 1.35 + 3.4)))
+                // v121: short panel -> the three totals go on one line so the haul list keeps its rows
+                readonly property bool compact: height - pad * 2 < fs * 7.5
+                Crt { id: haulLine; visible: hBezel.compact; x: 18 * mn.s; y: 6 * mn.s; width: hBezel.width - hBezel.pad * 2 - 36 * mn.s; elide: Text.ElideRight
+                      color: Theme.ok; font.pixelSize: hBezel.fs * 1.15
+                      text: mn.num(mn.haulTons) + " T  //  " + mn.compact(mn.haulValue) + " CR" + (mn.perHour > 0 ? "  //  " + mn.compact(mn.perHour) + " / HR" : "") }
                 Row {
                     id: bigRow
+                    visible: !hBezel.compact
                     x: 18 * mn.s; y: 8 * mn.s; spacing: 34 * mn.s
                     Repeater {
                         model: [["REFINED", mn.num(mn.haulTons) + " T"], ["WORTH ABOUT", mn.compact(mn.haulValue) + " CR"],
                                 ["PER HOUR", mn.perHour > 0 ? mn.compact(mn.perHour) : "-"]]
                         Column {
                             required property var modelData
-                            Crt { text: modelData[0]; color: Theme.dimText; font.pixelSize: hBezel.fs * 0.8; font.letterSpacing: 2 * mn.s }
+                            Crt { text: modelData[0]; color: Theme.dimText; font.pixelSize: Math.max(Theme.minCrt, hBezel.fs * 0.8); font.letterSpacing: 2 * mn.s }
                             Crt { text: modelData[1]; color: Theme.ok; font.pixelSize: hBezel.fs * 1.9 }
                         }
                     }
                 }
                 PhosphorList {
                     id: haulList
-                    x: 18 * mn.s; y: bigRow.y + bigRow.height + 10 * mn.s
+                    x: 18 * mn.s; y: hBezel.compact ? haulLine.y + haulLine.height + 6 * mn.s : bigRow.y + bigRow.height + 10 * mn.s
                     width: hBezel.width - hBezel.pad * 2 - 36 * mn.s; height: hBezel.height - hBezel.pad * 2 - y - 8 * mn.s
                     fontSize: hBezel.fs * 0.8
                     model: mn.haulData
@@ -485,8 +501,8 @@ Item {
                     }
                 }
                 ExampleStamp { visible: mn.exHaul; note: "YOURS FILLS IN AS THE REFINERY WORKS" }
-                Crt { visible: mn.haulData.length === 0; x: 18 * mn.s; y: bigRow.y + bigRow.height + 14 * mn.s
-                      width: hBezel.width - hBezel.pad * 2 - 36 * mn.s; wrapMode: Text.WordWrap; color: Theme.dimText; font.pixelSize: hBezel.fs * 0.9
+                Crt { visible: mn.haulData.length === 0; x: 18 * mn.s; y: haulList.y + 4 * mn.s
+                      width: hBezel.width - hBezel.pad * 2 - 36 * mn.s; wrapMode: Text.WordWrap; color: Theme.dimText; font.pixelSize: Math.max(Theme.minCrt, hBezel.fs * 0.9)
                       text: "NOTHING REFINED YET THIS GAME" }
             }
         }
@@ -501,18 +517,19 @@ Item {
                 id: kBezel
                 x: 16 * mn.s; y: 50 * mn.s; width: parent.width - 32 * mn.s; height: parent.height - 66 * mn.s
                 pad: 12 * mn.s
-                readonly property real fs: Math.max(11, 20 * mn.s)
+                readonly property real fs: Theme.crt(24, 20)
                 readonly property int cap: bridge.cargoCapacity > 0 ? bridge.cargoCapacity : 0
                 readonly property int used: Math.max(0, bridge.cargoUsed)
-                Crt { id: cLbl; x: 18 * mn.s; y: 8 * mn.s; text: "CARGO"; color: Theme.dimText; font.pixelSize: kBezel.fs * 0.85; font.letterSpacing: 2 * mn.s }
+                Crt { id: cLbl; x: 18 * mn.s; y: 8 * mn.s; text: "CARGO"; color: Theme.dimText; font.pixelSize: Math.max(Theme.minCrt, kBezel.fs * 0.85); font.letterSpacing: 2 * mn.s }
                 Crt { anchors.right: parent.right; anchors.rightMargin: 18 * mn.s; y: 8 * mn.s; font.pixelSize: kBezel.fs
                       text: kBezel.cap > 0 ? kBezel.used + " / " + kBezel.cap + " T" : "-" }
                 BlockBar { x: 18 * mn.s; y: cLbl.y + cLbl.height + 4 * mn.s; width: kBezel.width - kBezel.pad * 2 - 36 * mn.s; height: kBezel.fs * 0.7
                            segments: 30; known: kBezel.cap > 0; value: kBezel.cap > 0 ? kBezel.used / kBezel.cap : 0
                            color: kBezel.cap > 0 && kBezel.used / kBezel.cap > 0.9 ? Theme.info : Theme.ok }
                 Crt { id: lLine; x: 18 * mn.s; y: cLbl.y + cLbl.height + kBezel.fs * 1.2; font.pixelSize: kBezel.fs
+                      width: kBezel.width - kBezel.pad * 2 - 36 * mn.s; elide: Text.ElideRight
                       readonly property int n: Number(mn.m.limpets === undefined ? -1 : mn.m.limpets)
-                      text: "LIMPETS  " + (n >= 0 ? n : "-") + "    //    USED THIS GAME  " + (mn.m.prospectors || 0) + " PROSPECT  " + (mn.m.collectors || 0) + " COLLECT"
+                      text: "LIMPETS " + (n >= 0 ? n : "-") + "  //  USED " + (mn.m.prospectors || 0) + " PROSPECT  " + (mn.m.collectors || 0) + " COLLECT"
                       color: n === 0 ? Theme.bad : (n > 0 && n < 6 ? Theme.info : Theme.phosphor) }
                 Grid {
                     x: 18 * mn.s; y: lLine.y + lLine.height + 10 * mn.s
@@ -524,7 +541,7 @@ Item {
                             spacing: 8 * mn.s
                             Rectangle { width: kBezel.fs * 0.5; height: width; radius: width / 2; anchors.verticalCenter: parent.verticalCenter
                                         color: modelData.ok ? Theme.ok : "transparent"; border.color: modelData.ok ? Theme.ok : Theme.info; border.width: 2 }
-                            Crt { text: modelData.label; font.pixelSize: kBezel.fs * 0.82; color: modelData.ok ? Theme.phosphor : Theme.info }
+                            Crt { text: modelData.label; font.pixelSize: Math.max(Theme.minCrt, kBezel.fs * 0.82); color: modelData.ok ? Theme.phosphor : Theme.info }
                         }
                     }
                 }
@@ -544,7 +561,8 @@ Item {
                 id: sBezel
                 x: 16 * mn.s; y: 50 * mn.s; width: parent.width - 32 * mn.s; height: parent.height - 66 * mn.s
                 pad: 12 * mn.s
-                readonly property real fs: Math.max(11, 20 * mn.s)
+                // v121: rows fill the panel (room for 3 goods), never below the floor
+                readonly property real fs: Math.max(Theme.crt(20), Math.min(Theme.crt(28, 22), (height - pad * 2 - 16 * mn.s) / (Math.max(3, mn.sellData.length) * 2.45)))
                 PhosphorList {
                     id: sellList
                     x: 14 * mn.s; y: 8 * mn.s; width: sBezel.width - sBezel.pad * 2 - 28 * mn.s; height: sBezel.height - sBezel.pad * 2 - 16 * mn.s
@@ -557,7 +575,7 @@ Item {
                               text: mn.up(modelData.name) + "  " + modelData.tons + " T" }
                         Crt { anchors.right: parent.right; y: 2 * mn.s; font.pixelSize: sBezel.fs; color: Theme.ok
                               text: Number(modelData.price) > 0 ? mn.compact(modelData.price * modelData.tons) + " CR" : "?" }
-                        Crt { y: sBezel.fs * 1.1; width: parent.width; elide: Text.ElideRight; font.pixelSize: sBezel.fs * 0.78; color: Theme.dimText
+                        Crt { y: sBezel.fs * 1.1; width: parent.width; elide: Text.ElideRight; font.pixelSize: Math.max(Theme.minCrt, sBezel.fs * 0.78); color: Theme.dimText
                               text: Number(modelData.price) > 0
                                     ? mn.num(modelData.price) + " CR/T AT " + mn.up(modelData.station) + " // " + mn.up(modelData.system)
                                       + (Number(modelData.ly) >= 0 ? " // " + Number(modelData.ly).toFixed(1) + " LY" : "") + (modelData.pad ? " // PAD " + modelData.pad : "")
@@ -617,7 +635,7 @@ Item {
             id: rhBezel
             x: 16 * mn.s; y: 50 * mn.s; width: parent.width - 32 * mn.s; height: parent.height - 66 * mn.s
             pad: 12 * mn.s
-            readonly property real fs: Math.max(11, 21 * mn.s)
+            readonly property real fs: Theme.crt(21)
             readonly property real iw: width - pad * 2
             readonly property bool any: Number(mn.srv.count || 0) > 0 || mn.srvIn || (mn.srv.locs || []).length > 0
             Crt { visible: !rhBezel.any; x: rhBezel.iw * 0.34; width: rhBezel.iw * 0.62; anchors.verticalCenter: parent.verticalCenter
@@ -655,40 +673,40 @@ Item {
                                 ["PER HOUR", Number(mn.srv.perHour) > 0 ? mn.compact(mn.srv.perHour) : "-"], ["RIGS", String(mn.srv.count || 0)]]
                         Column {
                             required property var modelData
-                            Crt { text: modelData[0]; color: Theme.dimText; font.pixelSize: rhBezel.fs * 0.8; font.letterSpacing: 2 * mn.s }
+                            Crt { text: modelData[0]; color: Theme.dimText; font.pixelSize: Math.max(Theme.minCrt, rhBezel.fs * 0.8); font.letterSpacing: 2 * mn.s }
                             Crt { text: modelData[1]; color: Theme.ok; font.pixelSize: rhBezel.fs * 1.7 }
                         }
                     }
                 }
-                Crt { width: parent.width; elide: Text.ElideRight; font.pixelSize: rhBezel.fs * 0.85; color: Theme.phosphor
+                Crt { width: parent.width; elide: Text.ElideRight; font.pixelSize: Math.max(Theme.minCrt, rhBezel.fs * 0.85); color: Theme.phosphor
                       text: (mn.srv.haul || []).map(function (h) { return mn.up(h.name) + " " + h.tons + " T" }).join("   ") }
                 Crt { visible: !!mn.srv.raws; width: parent.width; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
-                      font.pixelSize: rhBezel.fs * 0.8; color: Theme.dimText; text: "RAWS PICKED UP  " + (mn.srv.raws || "") }
+                      font.pixelSize: Math.max(Theme.minCrt, rhBezel.fs * 0.8); color: Theme.dimText; text: "RAWS PICKED UP  " + (mn.srv.raws || "") }
             }
             Rectangle { visible: rhBezel.any; x: rhBezel.iw * 0.66; y: 12 * mn.s; width: 1; height: rhBezel.height - rhBezel.pad * 2 - 24 * mn.s; color: Theme.t("#337dff9c") }
             // right: rig collections, newest first, then mining locations in this system
             Column {
                 visible: rhBezel.any
                 x: rhBezel.iw * 0.66 + 24 * mn.s; y: 8 * mn.s; width: rhBezel.iw * 0.34 - 40 * mn.s; spacing: 6 * mn.s
-                Crt { text: "RIG COLLECTIONS"; color: Theme.dimText; font.pixelSize: rhBezel.fs * 0.8; font.letterSpacing: 2 * mn.s }
-                Crt { visible: (mn.srv.collections || []).length === 0; text: "NONE YET"; color: Theme.dimText; font.pixelSize: rhBezel.fs * 0.9 }
+                Crt { text: "RIG COLLECTIONS"; color: Theme.dimText; font.pixelSize: Math.max(Theme.minCrt, rhBezel.fs * 0.8); font.letterSpacing: 2 * mn.s }
+                Crt { visible: (mn.srv.collections || []).length === 0; text: "NONE YET"; color: Theme.dimText; font.pixelSize: Math.max(Theme.minCrt, rhBezel.fs * 0.9) }
                 Repeater {
                     model: (mn.srv.collections || []).slice(0, 3)
                     Item {
                         required property var modelData
                         width: parent.width; height: rhBezel.fs * 1.3
-                        Crt { width: parent.width * 0.68; elide: Text.ElideRight; font.pixelSize: rhBezel.fs * 0.9; text: mn.up(modelData.what) }
-                        Crt { anchors.right: parent.right; font.pixelSize: rhBezel.fs * 0.8; color: Theme.dimText; text: mn.ago(modelData.age) }
+                        Crt { width: parent.width * 0.68; elide: Text.ElideRight; font.pixelSize: Math.max(Theme.minCrt, rhBezel.fs * 0.9); text: mn.up(modelData.what) }
+                        Crt { anchors.right: parent.right; font.pixelSize: Math.max(Theme.minCrt, rhBezel.fs * 0.8); color: Theme.dimText; text: mn.ago(modelData.age) }
                     }
                 }
                 Item { width: 1; height: 4 * mn.s }
                 Crt { visible: (mn.srv.locs || []).length > 0; text: "MINING LOCATIONS IN THIS SYSTEM"; color: Theme.dimText
-                      font.pixelSize: rhBezel.fs * 0.8; font.letterSpacing: 2 * mn.s }
+                      font.pixelSize: Math.max(Theme.minCrt, rhBezel.fs * 0.8); font.letterSpacing: 2 * mn.s }
                 Repeater {
                     model: (mn.srv.locs || []).slice(0, 3)
                     Crt {
                         required property var modelData
-                        width: parent.width; elide: Text.ElideRight; font.pixelSize: rhBezel.fs * 0.9
+                        width: parent.width; elide: Text.ElideRight; font.pixelSize: Math.max(Theme.minCrt, rhBezel.fs * 0.9)
                         color: modelData.here ? Theme.ok : Theme.phosphor
                         text: mn.up(modelData.body) + "  //  " + modelData.count + (modelData.here ? "  //  YOU ARE HERE" : "")
                     }
@@ -708,7 +726,7 @@ Item {
             id: rawBezel
             x: 16 * mn.s; y: 50 * mn.s; width: parent.width - 32 * mn.s; height: parent.height - 66 * mn.s
             pad: 12 * mn.s
-            readonly property real fs: Math.max(9, Math.min(21 * mn.s, (height - 130 * mn.s) / 7 / 2.5))   // smaller when the RHINO panel shares the view
+            readonly property real fs: Math.max(Theme.minCrt, Math.min(21 * mn.s, (height - 130 * mn.s) / 7 / 2.5))   // smaller when the RHINO panel shares the view
             readonly property real colW: (width - pad * 2 - 110 * mn.s - 3 * 40 * mn.s) / 4
             readonly property real rowH: Math.min(fs * 3.6, (height - pad * 2 - 30 * mn.s - fs * 2.2) / 7)
             Crt { visible: mn.raws.length > 0 && !mn.raws[0].known; anchors.centerIn: parent; color: Theme.dimText
@@ -722,7 +740,7 @@ Item {
                         required property int modelData
                         width: rawBezel.colW; spacing: 6 * mn.s
                         Crt { text: "GRADE " + parent.modelData + "  //  MAX " + [0, 300, 250, 200, 150][parent.modelData]
-                              color: Theme.dimText; font.pixelSize: rawBezel.fs * 0.85; font.letterSpacing: 2 * mn.s }
+                              color: Theme.dimText; font.pixelSize: Math.max(Theme.minCrt, rawBezel.fs * 0.85); font.letterSpacing: 2 * mn.s }
                         Item { width: 1; height: 6 * mn.s }
                         Repeater {
                             model: mn.raws.filter(function (r) { return r.grade === parent.modelData })
@@ -736,7 +754,7 @@ Item {
                                 width: rawBezel.colW; height: rawBezel.rowH
                                 Crt { id: rawName; y: 0; text: mn.up(parent.modelData.name); color: parent.c; font.pixelSize: rawBezel.fs }
                                 Crt { anchors.left: rawName.right; anchors.leftMargin: 10 * mn.s; anchors.baseline: rawName.baseline
-                                      visible: rawRow.target > 0; color: rawRow.reached ? Theme.ok : Theme.info; font.pixelSize: rawBezel.fs * 0.75
+                                      visible: rawRow.target > 0; color: rawRow.reached ? Theme.ok : Theme.info; font.pixelSize: Math.max(Theme.minCrt, rawBezel.fs * 0.75)
                                       text: rawRow.reached ? "TARGET MET" : "TARGET " + rawRow.target }
                                 Crt { anchors.right: parent.right; y: 0; font.pixelSize: rawBezel.fs
                                       text: parent.f >= 1 ? "FULL" : parent.modelData.count + " / " + parent.modelData.cap; color: parent.c }
@@ -863,11 +881,11 @@ Item {
         x: 0; y: 0; width: mn.leftW; height: mn.bodyH
         color: "#fa070d09"; border.color: Theme.ok; border.width: 2; radius: 6 * mn.s
         MouseArea { anchors.fill: parent }            // keeps clicks off the page underneath
-        readonly property real fs: Math.max(11, 20 * mn.s)
+        readonly property real fs: Theme.crt(20)
         Crt { id: pkHead; x: 26 * mn.s; y: 20 * mn.s; text: "LOOKING FOR  //  PICK UP TO 3"; color: Theme.ok
               font.pixelSize: picker.fs * 1.2; font.letterSpacing: 3 * mn.s }
         Crt { x: 26 * mn.s; y: pkHead.y + pkHead.height + 6 * mn.s; width: parent.width - 52 * mn.s; wrapMode: Text.WordWrap
-              color: Theme.dimText; font.pixelSize: picker.fs * 0.8
+              color: Theme.dimText; font.pixelSize: Math.max(Theme.minCrt, picker.fs * 0.8)
               text: "WHEN A PROSPECTOR FINDS ONE OF THESE AT 5% OR MORE, THE ROCK IS MARKED MINE AND THE SHIP SAYS SO, WHATEVER IT SELLS FOR." }
         Flickable {
             x: 26 * mn.s; y: pkHead.y + pkHead.height + picker.fs * 3.2
@@ -885,7 +903,7 @@ Item {
                         color: on ? Qt.rgba(Theme.ok.r, Theme.ok.g, Theme.ok.b, 0.22) : "transparent"
                         border.color: on ? Theme.ok : Theme.t("#557dff9c"); border.width: on ? 2 : 1
                         Crt { id: pl; anchors.centerIn: parent; text: mn.up(parent.modelData); color: parent.on ? Theme.ok : Theme.phosphor
-                              font.pixelSize: picker.fs * 0.9 }
+                              font.pixelSize: Math.max(Theme.minCrt, picker.fs * 0.9) }
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: mn.toggleWanted(parent.modelData) }
                     }
                 }
@@ -910,7 +928,7 @@ Item {
         width: Math.min(parent.width * 0.6, 1100 * mn.s); height: 330 * mn.s
         color: "#fa070d09"; border.color: Theme.info; border.width: 2; radius: 6 * mn.s
         MouseArea { anchors.fill: parent }
-        readonly property real fs: Math.max(11, 22 * mn.s)
+        readonly property real fs: Theme.crt(22)
         readonly property int current: Number(mn.rawTargets[mn.rawPick] || 0)
         component TPick: Rectangle {
             id: tp
@@ -926,7 +944,7 @@ Item {
         Column {
             x: 40 * mn.s; y: 30 * mn.s; width: parent.width - 80 * mn.s; spacing: 18 * mn.s
             Crt { text: "HOW MUCH " + mn.up(mn.rawPick) + " DO YOU WANT?"; color: Theme.info; font.pixelSize: rawSetup.fs * 1.25; font.letterSpacing: 3 * mn.s }
-            Crt { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dimText; font.pixelSize: rawSetup.fs * 0.8
+            Crt { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dimText; font.pixelSize: Math.max(Theme.minCrt, rawSetup.fs * 0.8)
                   text: "A TICK MARKS IT ON THE BAR AND THE SHIP TELLS YOU WHEN YOU GET THERE. STORAGE HOLDS " + mn.rawPickCap + "." }
             Row {
                 spacing: 12 * mn.s
@@ -951,7 +969,7 @@ Item {
         width: Math.min(parent.width * 0.6, 1100 * mn.s); height: 420 * mn.s
         color: "#fa070d09"; border.color: Theme.ok; border.width: 2; radius: 6 * mn.s
         MouseArea { anchors.fill: parent }
-        readonly property real fs: Math.max(11, 22 * mn.s)
+        readonly property real fs: Theme.crt(22)
         component Pick: Rectangle {
             id: pk
             property string label
@@ -966,7 +984,7 @@ Item {
         Column {
             x: 40 * mn.s; y: 30 * mn.s; width: parent.width - 80 * mn.s; spacing: 18 * mn.s
             Crt { text: "WHERE ARE YOUR COLLECTOR LIMPETS?"; color: Theme.ok; font.pixelSize: collSetup.fs * 1.25; font.letterSpacing: 3 * mn.s }
-            Crt { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dimText; font.pixelSize: collSetup.fs * 0.8
+            Crt { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dimText; font.pixelSize: Math.max(Theme.minCrt, collSetup.fs * 0.8)
                   text: "THE GAME DOESN'T TELL THE BRIDGE THIS. PICK THE FIRE GROUP YOUR COLLECTOR CONTROLLER IS IN, AND WHICH TRIGGER FIRES IT. THE COLLECTOR KEY AND \"DEPLOY COLLECTOR\" THEN SWITCH TO THAT GROUP AND FIRE ONCE." }
             Row {
                 spacing: 12 * mn.s

@@ -33,8 +33,8 @@ Item {
     readonly property real rightW: width - rightX
     readonly property real engH: bodyH * 0.48
 
-    component Caption: Text { color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(8, 13 * en.s); font.letterSpacing: 3 * en.s }
-    component Crt: Text { color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: Math.max(11, 22 * en.s) }
+    component Caption: Text { color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(12, 13 * en.s); font.letterSpacing: 3 * en.s }
+    component Crt: Text { color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: Theme.crt(22) }
 
     // ---------------------------------------------------------------- ENGINEERED MODULES
     Plate {
@@ -49,22 +49,28 @@ Item {
             id: mBezel
             x: 16 * en.s; y: 50 * en.s; width: parent.width - 32 * en.s; height: parent.height - 66 * en.s
             pad: 12 * en.s
-            readonly property real fs: Math.max(11, 20 * en.s)
+            // v121b: rows fill the panel (room for 7 modules), never below the floor
+            readonly property real fs: Math.max(Theme.crt(20), Math.min(Theme.crt(30, 24), (height - pad * 2 - 16 * en.s) / (Math.max(7, en.modules.length) * 2.75)))
+            TextMetrics { id: mMet; font.family: Theme.crtFont; font.pixelSize: mBezel.fs; text: "0000000000" }
+            readonly property real cw: mMet.advanceWidth / 10
             PhosphorList {
                 id: modList
                 // 2026-11-01: inset further than the other lists. This is the biggest screen, so the
                 // glass curve is strongest at its sides and clipped the start of the module names.
                 x: 40 * en.s; y: 8 * en.s; width: mBezel.width - mBezel.pad * 2 - 80 * en.s; height: mBezel.height - mBezel.pad * 2 - 16 * en.s
-                fontSize: mBezel.fs * 0.8
+                fontSize: Math.max(Theme.minCrt, mBezel.fs * 0.8)
                 model: en.modules
                 delegate: Item {
                     id: mr
                     required property var modelData
                     width: modList.list.width - (modList.overflow ? 0 : 26 * en.s); height: mBezel.fs * 2.7
-                    Crt { y: 2 * en.s; width: parent.width * 0.42; elide: Text.ElideRight; font.pixelSize: mBezel.fs
-                          text: mr.modelData.name + (mr.modelData.rating ? "  " + mr.modelData.rating : "") }
-                    Crt { x: parent.width * 0.43; y: 2 * en.s; width: parent.width * 0.33; elide: Text.ElideRight; font.pixelSize: mBezel.fs
-                          color: Theme.ok; text: mr.modelData.blueprint }
+                    // v121b: grade pips get their own room on the right; module and blueprint share the rest
+                    readonly property real pipW: mBezel.fs * 6.6 + mBezel.cw * 3
+                    readonly property real restW: Math.max(0, width - pipW)
+                    Crt { y: 2 * en.s; width: mr.restW * 0.54; elide: Text.ElideRight; font.pixelSize: mBezel.fs
+                          text: en.up(mr.modelData.name) + (mr.modelData.rating ? "  " + mr.modelData.rating : "") }
+                    Crt { x: mr.restW * 0.56; y: 2 * en.s; width: mr.restW * 0.44 - mBezel.cw; elide: Text.ElideRight; font.pixelSize: mBezel.fs
+                          color: Theme.ok; text: en.up(mr.modelData.blueprint) }
                     // grade: five pips, the current one part-filled by quality
                     Row {
                         anchors.right: parent.right; y: 6 * en.s; spacing: 4 * en.s
@@ -78,12 +84,12 @@ Item {
                                 Rectangle { x: 1; y: 1; height: parent.height - 2; width: (parent.width - 2) * parent.fill; color: Theme.ok; opacity: 0.85 }
                             }
                         }
-                        Crt { text: "G" + mr.modelData.level; color: Theme.ok; font.pixelSize: mBezel.fs * 0.85; anchors.verticalCenter: parent.verticalCenter }
+                        Crt { text: "G" + mr.modelData.level; color: Theme.ok; font.pixelSize: Math.max(Theme.minCrt, mBezel.fs * 0.85); anchors.verticalCenter: parent.verticalCenter }
                     }
-                    Crt { y: mBezel.fs * 1.3; width: parent.width; elide: Text.ElideRight; font.pixelSize: mBezel.fs * 0.8
+                    Crt { y: mBezel.fs * 1.3; width: parent.width; elide: Text.ElideRight; font.pixelSize: Math.max(Theme.minCrt, mBezel.fs * 0.8)
                           color: mr.modelData.experimental ? Theme.info : Theme.dimText
-                          text: (mr.modelData.experimental ? "EXPERIMENTAL  " + mr.modelData.experimental : "NO EXPERIMENTAL")
-                                + (mr.modelData.engineer ? "  //  " + mr.modelData.engineer : "")
+                          text: (mr.modelData.experimental ? "EXPERIMENTAL  " + en.up(mr.modelData.experimental) : "NO EXPERIMENTAL")
+                                + (mr.modelData.engineer ? "  //  " + en.up(mr.modelData.engineer) : "")
                                 + (mr.modelData.where ? "  //  " + en.up(mr.modelData.where) : "")
                                 + "  //  " + Math.round(Number(mr.modelData.quality) * 100) + "% THROUGH G" + mr.modelData.level }
                     Rectangle { anchors.bottom: parent.bottom; anchors.bottomMargin: 2 * en.s; width: parent.width; height: 1; color: Theme.t("#227dff9c") }
@@ -108,19 +114,20 @@ Item {
             id: eBezel
             x: 16 * en.s; y: 50 * en.s; width: parent.width - 32 * en.s; height: parent.height - 66 * en.s
             pad: 12 * en.s
-            readonly property real fs: Math.max(11, 19 * en.s)
+            // v121b: rows fill the panel (room for 7 engineers), never below the floor
+            readonly property real fs: Math.max(Theme.crt(19), Math.min(Theme.crt(28, 22), (height - pad * 2 - 16 * en.s) / (Math.max(7, en.engineers.length) * 1.65)))
             PhosphorList {
                 id: engList
                 x: 14 * en.s; y: 8 * en.s; width: eBezel.width - eBezel.pad * 2 - 28 * en.s; height: eBezel.height - eBezel.pad * 2 - 16 * en.s
-                fontSize: eBezel.fs * 0.8
+                fontSize: Math.max(Theme.minCrt, eBezel.fs * 0.8)
                 model: en.engineers
                 delegate: Item {
                     required property var modelData
                     readonly property bool unlocked: modelData.progress === "UNLOCKED"
                     width: engList.list.width - (engList.overflow ? 0 : 26 * en.s); height: eBezel.fs * 1.6
                     Crt { width: parent.width * 0.5; elide: Text.ElideRight; font.pixelSize: eBezel.fs
-                          color: parent.unlocked ? Theme.phosphor : Theme.dimText; text: parent.modelData.name }
-                    Crt { x: parent.width * 0.52; font.pixelSize: eBezel.fs * 0.85; color: parent.unlocked ? Theme.ok : Theme.dimText
+                          color: parent.unlocked ? Theme.phosphor : Theme.dimText; text: en.up(parent.modelData.name) }
+                    Crt { x: parent.width * 0.52; font.pixelSize: Math.max(Theme.minCrt, eBezel.fs * 0.85); color: parent.unlocked ? Theme.ok : Theme.dimText
                           text: parent.modelData.progress }
                     Row {
                         visible: parent.unlocked
@@ -153,16 +160,17 @@ Item {
             id: tBezel
             x: 16 * en.s; y: 50 * en.s; width: parent.width - 32 * en.s; height: parent.height - 66 * en.s
             pad: 12 * en.s
-            readonly property real fs: Math.max(11, 19 * en.s)
+            // v121b: rows fill the panel (room for 8 kinds), never below the floor
+            readonly property real fs: Math.max(Theme.crt(19), Math.min(Theme.crt(28, 22), (height - pad * 2 - 16 * en.s) / (Math.max(8, en.mats.length) * 1.55)))
             PhosphorList {
                 id: matList
                 x: 14 * en.s; y: 8 * en.s; width: tBezel.width - tBezel.pad * 2 - 28 * en.s; height: tBezel.height - tBezel.pad * 2 - 16 * en.s
-                fontSize: tBezel.fs * 0.8
+                fontSize: Math.max(Theme.minCrt, tBezel.fs * 0.8)
                 model: en.mats
                 delegate: Item {
                     required property var modelData
                     width: matList.list.width - (matList.overflow ? 0 : 26 * en.s); height: tBezel.fs * 1.5
-                    Crt { width: parent.width * 0.8; elide: Text.ElideRight; font.pixelSize: tBezel.fs; text: parent.modelData.name }
+                    Crt { width: parent.width * 0.8; elide: Text.ElideRight; font.pixelSize: tBezel.fs; text: en.up(parent.modelData.name) }
                     Crt { anchors.right: parent.right; font.pixelSize: tBezel.fs; color: Theme.ok; text: parent.modelData.count }
                 }
             }

@@ -2,7 +2,7 @@
 // etched lines, cyan rim, scan sweep. You look out of the Rhino's canopy at an endless moon surface
 // (shaders/terrain.frag). Mining rigs stand beside the flat track, drilling: a beam down the shaft and
 // ore glints rising out of the hole. The reticle locks on as you pass. All original line art.
-// It always drives the same way; it doesn't react to the game (kept simple on purpose).
+// It always drives the same way; it doesn't react to the game (keep it simple).
 import QtQuick
 import QtQuick.Shapes
 import "."

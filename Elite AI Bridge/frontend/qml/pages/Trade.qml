@@ -141,11 +141,6 @@ Item {
         }
     }
     // Colonization hands a commodity over: show its supply search on FIND A ROUTE
-    function showSupplySearch(name) {
-        haul = String(name || ""); haulInput.text = haul
-        lastSearch = "route"; shownHaul = haul; selected = -1; hovered = -1
-        tradeView = 0
-    }
     function useChosen() {
         if (listMode === "best") bridge.useBestTradeIndex(selected)
         else bridge.useTradeRouteIndex(selected)
@@ -178,7 +173,7 @@ Item {
         screwSize: 11 * tr.s
         Text {
             x: 26 * tr.s; anchors.verticalCenter: parent.verticalCenter
-            text: "VIEW"; color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(8, 13 * tr.s); font.letterSpacing: 3 * tr.s
+            text: "VIEW"; color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(12, 13 * tr.s); font.letterSpacing: 3 * tr.s
         }
         Row {
             id: views
@@ -224,7 +219,7 @@ Item {
             x: 0; y: 0; width: findView.width; height: findView.searchH
             screwSize: 12 * tr.s
             Dymo { x: 26 * tr.s; y: 12 * tr.s; text: "SEARCH" }
-            readonly property real lab: Math.max(8, 13 * tr.s)
+            readonly property real lab: Math.max(12, 13 * tr.s)
             readonly property real bw: 66 * tr.s
             readonly property real bh: Math.min(56 * tr.s, height * 0.3)
             readonly property real rowY: height * 0.40
@@ -236,7 +231,7 @@ Item {
                 x: 18 * tr.s; y: searchPlate.rowY - 8 * tr.s
                 width: searchPlate.width * 0.205; height: searchPlate.bh + 44 * tr.s
                 pad: 8 * tr.s
-                readonly property real fs: Math.max(14, 30 * tr.s)
+                readonly property real fs: Theme.crt(30, 24)
                 Rectangle {
                     id: haulField
                     x: 6 * tr.s; y: 4 * tr.s
@@ -278,7 +273,7 @@ Item {
                     x: 8 * tr.s; y: haulField.y + haulField.height + 4 * tr.s
                     width: haulField.width; elide: Text.ElideRight
                     text: tr.haul === "" ? "OR TYPE ONE, E.G. GOLD" : "PRESS FIND ROUTES // CLEAR THE FIELD FOR ANY"
-                    color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(10, 20 * tr.s)
+                    color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Theme.crt(20)
                 }
             }
 
@@ -310,13 +305,13 @@ Item {
                                 else tr.runsIdx = i
                             }
                         }
-                        Text { y: searchPlate.bh + 6 * tr.s; text: modelData[2]; color: Theme.dimText; font.family: Theme.labelFont; font.pixelSize: Math.max(7, 11 * tr.s); font.letterSpacing: 1.5 * tr.s }
+                        Text { y: searchPlate.bh + 6 * tr.s; text: modelData[2]; color: Theme.dimText; font.family: Theme.labelFont; font.pixelSize: Math.max(12, 11 * tr.s); font.letterSpacing: 1.5 * tr.s }
                     }
                 }
                 // divider
                 Rectangle { width: 4 * tr.s; height: searchPlate.bh + 30 * tr.s; y: -22 * tr.s; radius: 2 * tr.s; color: "#0b0b0a"; border.color: "#3e3b32"; border.width: 1 }
                 Repeater {
-                    model: [["LEGAL ONLY", "NO RESTRICTED GOODS", 0], ["RARE GOODS", "SPECIALS", 1]]
+                    model: [["LEGAL ONLY", "NO ILLEGAL GOODS", 0], ["RARE GOODS", "SPECIALS", 1]]
                     Item {
                         width: pair.width; height: searchPlate.bh
                         Text { y: -height - 8 * tr.s; text: modelData[0]; color: Theme.plateText; opacity: tr.haul === "" ? 1 : 0.45; font.family: Theme.labelFont; font.pixelSize: searchPlate.lab; font.letterSpacing: 2 * tr.s }
@@ -329,7 +324,7 @@ Item {
                             onChanged: (v) => { if (modelData[2] === 0) tr.legalOnly = v; else tr.rareGoods = v }
                             onDenied: (r) => tr.denied(modelData[0] + " NOT USED", r)
                         }
-                        Text { y: searchPlate.bh + 6 * tr.s; text: modelData[1]; visible: tr.haul === ""; color: Theme.dimText; font.family: Theme.labelFont; font.pixelSize: Math.max(7, 11 * tr.s); font.letterSpacing: 1.5 * tr.s }
+                        Text { y: searchPlate.bh + 6 * tr.s; width: pair.width; elide: Text.ElideRight; text: modelData[1]; visible: tr.haul === ""; color: Theme.dimText; font.family: Theme.labelFont; font.pixelSize: Math.max(12, 11 * tr.s); font.letterSpacing: 1 * tr.s }
                     }
                 }
             }
@@ -338,7 +333,7 @@ Item {
                 visible: tr.haul !== ""
                 x: selRow.x + selRow.width - width; y: selRow.y + searchPlate.bh + 6 * tr.s
                 text: "OFF FOR " + tr.up(tr.haul) + " // ONLY USED WHEN SEARCHING ANY"
-                color: Theme.info; font.family: Theme.labelFont; font.pixelSize: Math.max(8, 12 * tr.s); font.letterSpacing: 1.5 * tr.s
+                color: Theme.info; font.family: Theme.labelFont; font.pixelSize: Math.max(12, 12 * tr.s); font.letterSpacing: 1.5 * tr.s
             }
         }
 
@@ -355,28 +350,39 @@ Item {
                 pad: 12 * tr.s
                 readonly property real iw: width - pad * 2
                 readonly property real ih: height - pad * 2
-                readonly property real fs: Math.max(11, 23 * tr.s)
+                // v121: rows fill the list (at least 10 rows' worth) while the names still get room; never below the floor
+                readonly property real rowW: iw - 66 * tr.s
+                readonly property real fs: Math.max(Theme.crt(23), Math.min(Theme.crt(32, 26), (ih - 90 * tr.s) / (Math.max(10, tr.rows.length) * 1.4), rowW / 33))
+                TextMetrics { id: rMet; font.family: Theme.crtFont; font.pixelSize: rBezel.fs; text: "0000000000" }
+                readonly property real cw: rMet.advanceWidth / 10
                 // column edges (fractions): # | commodity | buy in | sell in | profit (right) | lasts (right) | leg (right)
-                readonly property var cx: [0.0, 0.055, 0.34, 0.54, 0.83, 0.915, 1.0]
+                // v121: number columns sized by characters, the three names share what is left
+                readonly property real profW: cw * 14
+                readonly property var cx: {
+                    var w = Math.max(1, rowW), num = cw * 4, leg = cw * 7, lasts = cw * 6.5
+                    var rest = Math.max(0, w - num - leg - lasts - profW)
+                    var c2 = num + rest * 0.30, c3 = c2 + rest * 0.33
+                    return [0.0, num / w, c2 / w, c3 / w, (w - leg - lasts) / w, (w - leg) / w, 1.0]
+                }
                 Text {
                     x: 20 * tr.s; y: 10 * tr.s; width: rBezel.iw * 0.62; elide: Text.ElideRight
                     text: tr.searching ? "SEARCHING THE MARKETS NEAR YOU..." : tr.up(tr.listMode === "best" ? bridge.tradeBestStatus : bridge.tradeRouteStatus)
                     color: tr.searching ? Theme.info : Theme.ok
-                    font.family: Theme.crtFont; font.pixelSize: rBezel.fs * 0.85
+                    font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, rBezel.fs * 0.85)
                 }
                 Text {
                     anchors.right: parent.right; anchors.rightMargin: 20 * tr.s; y: 10 * tr.s
                     text: "HOVER TO PREVIEW // CLICK TO PICK"; color: Theme.dimText
-                    font.family: Theme.crtFont; font.pixelSize: rBezel.fs * 0.72
+                    font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, rBezel.fs * 0.72)
                 }
                 Item {
                     id: rHead
-                    x: 20 * tr.s; y: 44 * tr.s; width: rBezel.iw - 40 * tr.s - 26 * tr.s; height: rBezel.fs
+                    x: 20 * tr.s; y: Math.max(44 * tr.s, rBezel.fs * 1.5); width: rBezel.iw - 40 * tr.s - 26 * tr.s; height: rBezel.fs
                     Repeater {
                         model: [["#", 0, 0], ["COMMODITY", 1, 0], ["BUY IN", 2, 0], ["SELL IN", 3, 0], ["PROFIT / LOAD", 4, 1], ["LASTS", 5, 1], ["LEG LY", 6, 1]]
                         Text {
                             x: modelData[2] === 0 ? rHead.width * rBezel.cx[modelData[1]] : rHead.width * rBezel.cx[modelData[1]] - width
-                            text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: rBezel.fs * 0.72
+                            text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, rBezel.fs * 0.72)
                         }
                     }
                 }
@@ -408,7 +414,7 @@ Item {
                         }
                         Text { x: parent.width * rBezel.cx[2]; width: parent.width * (rBezel.cx[3] - rBezel.cx[2]) - 10 * tr.s; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter
                                text: tr.up(modelData.buySystem); color: Theme.phosphor; opacity: 0.9; font.family: Theme.crtFont; font.pixelSize: routeList.fontSize }
-                        Text { x: parent.width * rBezel.cx[3]; width: parent.width * (rBezel.cx[4] - rBezel.cx[3]) - 130 * tr.s; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter
+                        Text { x: parent.width * rBezel.cx[3]; width: parent.width * (rBezel.cx[4] - rBezel.cx[3]) - rBezel.profW - 6 * tr.s; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter
                                text: tr.up(modelData.sellSystem); color: Theme.phosphor; opacity: 0.9; font.family: Theme.crtFont; font.pixelSize: routeList.fontSize }
                         Text { x: parent.width * rBezel.cx[4] - width; anchors.verticalCenter: parent.verticalCenter
                                text: tr.cr(modelData.profitPerLoad); color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: routeList.fontSize }
@@ -445,7 +451,7 @@ Item {
                 pad: 12 * tr.s
                 readonly property real iw: width - pad * 2
                 readonly property real ih: height - pad * 2
-                readonly property real fs: Math.max(11, 22 * tr.s)
+                readonly property real fs: Theme.crt(22)
                 readonly property var c: tr.card
                 readonly property string comm: c ? (tr.listMode === "best" ? String(c.commodity) : tr.shownHaul) : ""
                 readonly property bool here: c !== null && tr.norm(bridge.station) === tr.norm(c.buyStation)
@@ -462,13 +468,13 @@ Item {
                     spacing: 6 * tr.s
                     Text {
                         text: cBezel.c ? tr.up(cBezel.comm) + "  //  ROUTE " + ("0" + ((tr.hovered >= 0 ? tr.hovered : tr.selected) + 1)).slice(-2) + (tr.hovered >= 0 && tr.hovered !== tr.selected ? "  //  PREVIEW" : "") : ""
-                        color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: cBezel.fs * 0.8
+                        color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, cBezel.fs * 0.8)
                     }
                     // profit per load, the big number
                     Rectangle {
                         width: parent.width; height: profitTxt.height + 30 * tr.s
                         color: Theme.t("#0c7dff9c"); border.color: Theme.t("#337dff9c"); border.width: 1
-                        Text { x: 12 * tr.s; y: 6 * tr.s; text: "PROFIT PER LOAD"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: cBezel.fs * 0.75 }
+                        Text { x: 12 * tr.s; y: 6 * tr.s; text: "PROFIT PER LOAD"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, cBezel.fs * 0.75) }
                         Text {
                             id: profitTxt
                             x: 12 * tr.s; y: 22 * tr.s
@@ -488,7 +494,7 @@ Item {
                             Rectangle {
                                 width: (parent.width - 16 * tr.s) / 3; height: cBezel.fs * 2.3
                                 color: Theme.t("#087dff9c"); border.color: Theme.t("#2a7dff9c"); border.width: 1
-                                Text { x: 8 * tr.s; y: 4 * tr.s; text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: cBezel.fs * 0.7 }
+                                Text { x: 8 * tr.s; y: 4 * tr.s; text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, cBezel.fs * 0.7) }
                                 Text { x: 8 * tr.s; anchors.bottom: parent.bottom; anchors.bottomMargin: 4 * tr.s; text: modelData[1]; color: modelData[2]; font.family: Theme.crtFont; font.pixelSize: cBezel.fs * 1.05 }
                             }
                         }
@@ -500,29 +506,29 @@ Item {
                         Text {
                             textFormat: Text.StyledText
                             text: "BUY" + (cBezel.here ? "  //  <font color='" + Theme.info + "'>YOU ARE HERE</font>" : (cBezel.hereSys ? "  //  IN THIS SYSTEM" : ""))
-                            color: Theme.info; font.family: Theme.crtFont; font.pixelSize: cBezel.fs * 0.8
+                            color: Theme.info; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, cBezel.fs * 0.8)
                         }
-                        Text { anchors.right: parent.right; text: cBezel.c ? tr.up(cBezel.c.buySystem) : ""; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: cBezel.fs * 0.8 }
+                        Text { anchors.right: parent.right; text: cBezel.c ? tr.up(cBezel.c.buySystem) : ""; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, cBezel.fs * 0.8) }
                         Text { y: cBezel.fs * 0.95; width: parent.width; elide: Text.ElideRight; text: cBezel.c ? tr.up(cBezel.c.buyStation) : ""; color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: cBezel.fs * 1.2 }
-                        Text { y: cBezel.fs * 2.2; text: cBezel.c ? tr.num(cBezel.c.buyPrice) + " CR/T" : ""; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: cBezel.fs * 0.8 }
+                        Text { y: cBezel.fs * 2.2; text: cBezel.c ? tr.num(cBezel.c.buyPrice) + " CR/T" : ""; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, cBezel.fs * 0.8) }
                         Text { anchors.right: parent.right; y: cBezel.fs * 2.2; text: cBezel.c ? "SUPPLY " + tr.num(cBezel.c.supply) + " T" : ""
-                               color: cBezel.c && Number(cBezel.c.supply) < tr.load ? Theme.info : Theme.ok; font.family: Theme.crtFont; font.pixelSize: cBezel.fs * 0.85 }
+                               color: cBezel.c && Number(cBezel.c.supply) < tr.load ? Theme.info : Theme.ok; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, cBezel.fs * 0.85) }
                     }
                     // leg
                     Text {
                         x: 14 * tr.s
                         text: cBezel.c ? "▼ " + Number(cBezel.c.legLy || 0).toFixed(1) + " LY  //  BUY STATION " + tr.num(cBezel.c.buyLs) + " LS FROM STAR" : ""
-                        color: Theme.phosphor; opacity: 0.85; font.family: Theme.crtFont; font.pixelSize: cBezel.fs * 0.82
+                        color: Theme.phosphor; opacity: 0.85; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, cBezel.fs * 0.82)
                     }
                     // SELL stop
                     Item {
                         width: parent.width; height: cBezel.fs * 3.2
-                        Text { text: "SELL"; color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: cBezel.fs * 0.8 }
-                        Text { anchors.right: parent.right; text: cBezel.c ? tr.up(cBezel.c.sellSystem) : ""; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: cBezel.fs * 0.8 }
+                        Text { text: "SELL"; color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, cBezel.fs * 0.8) }
+                        Text { anchors.right: parent.right; text: cBezel.c ? tr.up(cBezel.c.sellSystem) : ""; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, cBezel.fs * 0.8) }
                         Text { y: cBezel.fs * 0.95; width: parent.width; elide: Text.ElideRight; text: cBezel.c ? tr.up(cBezel.c.sellStation) : ""; color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: cBezel.fs * 1.2 }
-                        Text { y: cBezel.fs * 2.2; text: cBezel.c ? tr.num(cBezel.c.sellPrice) + " CR/T  //  " + tr.num(cBezel.c.sellLs) + " LS" : ""; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: cBezel.fs * 0.8 }
+                        Text { y: cBezel.fs * 2.2; text: cBezel.c ? tr.num(cBezel.c.sellPrice) + " CR/T  //  " + tr.num(cBezel.c.sellLs) + " LS" : ""; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, cBezel.fs * 0.8) }
                         Text { anchors.right: parent.right; y: cBezel.fs * 2.2; text: cBezel.c ? "DEMAND " + tr.num(cBezel.c.demand) + " T" : ""
-                               color: cBezel.c && Number(cBezel.c.demand) < tr.load ? Theme.info : Theme.ok; font.family: Theme.crtFont; font.pixelSize: cBezel.fs * 0.85 }
+                               color: cBezel.c && Number(cBezel.c.demand) < tr.load ? Theme.info : Theme.ok; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, cBezel.fs * 0.85) }
                     }
                 }
             }
@@ -533,7 +539,7 @@ Item {
     Rectangle {
         id: haulPicks
         readonly property var matches: tr.haulMatches(haulInput.text)
-        readonly property real fs: Math.max(12, 24 * tr.s)
+        readonly property real fs: Theme.crt(24)
         visible: findView.visible && haulInput.activeFocus && matches.length > 0 && !(matches.length === 1 && String(matches[0]).toLowerCase() === String(haulInput.text).trim().toLowerCase())
         z: 20
         x: haulBezel.x + 6 * tr.s; y: tr.bodyY + haulBezel.y + haulBezel.height - 6 * tr.s
@@ -553,7 +559,7 @@ Item {
                 }
             }
             Text { visible: haulPicks.matches.length > 8; x: 8 * tr.s; text: "+" + (haulPicks.matches.length - 8) + " MORE // KEEP TYPING"
-                   color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: haulPicks.fs * 0.8 }
+                   color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, haulPicks.fs * 0.8) }
         }
     }
 
@@ -578,7 +584,7 @@ Item {
                 pad: 12 * tr.s
                 readonly property real iw: width - pad * 2
                 readonly property real ih: height - pad * 2
-                readonly property real fs: Math.max(11, 22 * tr.s)
+                readonly property real fs: Theme.crt(22)
                 readonly property real bx: iw * 0.2
                 readonly property real sx: iw * 0.8
                 readonly property real cy: ih * 0.44
@@ -633,7 +639,7 @@ Item {
                 Text {
                     x: lBezel.iw * 0.5 - width / 2; y: lBezel.ih * 0.515
                     text: "◀ RETURN LEG"
-                    color: !lBezel.outbound && tr.hasLoop ? Theme.ok : Theme.dimText; font.family: Theme.crtFont; font.pixelSize: lBezel.fs * 0.85
+                    color: !lBezel.outbound && tr.hasLoop ? Theme.ok : Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, lBezel.fs * 0.85)
                 }
                 // stations
                 StationGlyph { side: "BUY"; cx: lBezel.bx; name: tr.buyStation; sys: tr.buySystem; here: tr.atBuy }
@@ -667,7 +673,7 @@ Item {
                            color: tr.hasLoop ? Theme.ok : Theme.dimText; font.family: Theme.crtFont; font.pixelSize: lBezel.fs * 1.75; font.letterSpacing: 1.5 * tr.s }
                     Text { anchors.horizontalCenter: parent.horizontalCenter
                            text: tr.nextText
-                           color: Theme.info; font.family: Theme.crtFont; font.pixelSize: lBezel.fs * 0.95 }
+                           color: Theme.info; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, lBezel.fs * 0.95) }
                 }
             }
         }
@@ -678,7 +684,7 @@ Item {
             x: runView.loopW + tr.g; y: 0; width: runView.width - x; height: runView.topH
             screwSize: 13 * tr.s
             Dymo { x: 26 * tr.s; y: 14 * tr.s; text: "EARNINGS" }
-            readonly property real lab: Math.max(8, 13 * tr.s)
+            readonly property real lab: Math.max(12, 13 * tr.s)
             // 10 drums: up to 9,999,999,999 CR (8 drums cut off big trips over 99,999,999; GitHub issue #1)
             readonly property int drums: 10
             readonly property real cellW: Math.min(52 * tr.s, (width - 120 * tr.s) / (drums + 0.6), (height * 0.56 - 120 * tr.s) / 2.6)
@@ -710,7 +716,7 @@ Item {
                 pad: 10 * tr.s
                 readonly property real iw: width - pad * 2
                 readonly property real ih: height - pad * 2
-                readonly property real fs: Math.max(11, 22 * tr.s)
+                readonly property real fs: Theme.crt(22)
                 Column {
                     x: 16 * tr.s; y: 8 * tr.s; width: eBezel.iw - 32 * tr.s
                     spacing: eBezel.ih * 0.04
@@ -755,7 +761,7 @@ Item {
             x: 0; y: runView.topH + tr.g; width: runView.width * 0.275; height: runView.height - y
             screwSize: 12 * tr.s
             Dymo { x: 26 * tr.s; y: 14 * tr.s; text: "AUTO-PLOT" }
-            readonly property real lab: Math.max(9, 14 * tr.s)
+            readonly property real lab: Math.max(12, 14 * tr.s)
             readonly property real bw: Math.min(62 * tr.s, (width - 52 * tr.s - 30 * tr.s) / 6)
             readonly property real bh: Math.min(44 * tr.s, height * 0.16)
             Column {
@@ -774,7 +780,7 @@ Item {
                     }
                     Text { anchors.verticalCenter: parent.verticalCenter; width: settingsPanel.width - autoPlot.width - 90 * tr.s; wrapMode: Text.WordWrap
                            text: "PLOTS THE NEXT LEG ONCE YOU'RE CLEAR OF THE STATION"
-                           color: Theme.plateText; opacity: 0.8; font.family: Theme.labelFont; font.pixelSize: settingsPanel.lab * 0.85; font.letterSpacing: 1 * tr.s }
+                           color: Theme.plateText; opacity: 0.8; font.family: Theme.labelFont; font.pixelSize: Math.max(12, settingsPanel.lab * 0.85); font.letterSpacing: 1 * tr.s }
                 }
                 Text { text: "STOP AUTO-PLOT AFTER (CYCLES)"; color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: settingsPanel.lab; font.letterSpacing: 2 * tr.s }
                 SelectorRow {
@@ -813,7 +819,7 @@ Item {
                 width: parent.width - 32 * tr.s; height: parent.height - 66 * tr.s
                 pad: 10 * tr.s
                 readonly property real iw: width - pad * 2
-                readonly property real fs: Math.max(11, 21 * tr.s)
+                readonly property real fs: Theme.crt(21)
                 readonly property bool has: String(bridge.tradeMarketStation) !== "-"
                 readonly property bool sellStop: tr.norm(bridge.tradeMarketStation) === tr.norm(tr.sellStation)
                 readonly property bool buyStop: tr.norm(bridge.tradeMarketStation) === tr.norm(tr.buyStation)
@@ -829,7 +835,7 @@ Item {
                     spacing: 4 * tr.s
                     Text { width: parent.width; elide: Text.ElideRight
                            text: tr.up(bridge.tradeMarketStation) + (mBezel.buyStop ? "  //  BUY STOP" : (mBezel.sellStop ? "  //  SELL STOP" : ""))
-                           color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: mBezel.fs * 0.82 }
+                           color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, mBezel.fs * 0.82) }
                     Repeater {
                         model: [
                             [tr.up(tr.commodity === "-" ? "COMMODITY" : tr.commodity) + (mBezel.sellStop ? " SELLS FOR" : " PRICE"),
@@ -862,7 +868,7 @@ Item {
                 pad: 10 * tr.s
                 readonly property real iw: width - pad * 2
                 readonly property real ih: height - pad * 2
-                readonly property real fs: Math.max(11, 20 * tr.s)
+                readonly property real fs: Math.max(Theme.crt(20), Math.min(Theme.crt(30, 24), ih / (Math.max(10, tr.ledgerRows.length) * 1.4)))   // v121: fills
                 PhosphorList {
                     id: ledger
                     x: 12 * tr.s; y: 6 * tr.s
@@ -926,11 +932,11 @@ Item {
             spacing: 1 * tr.s
             Text { anchors.horizontalCenter: parent.horizontalCenter
                    text: st.side + (st.here ? " // YOU ARE HERE" : "")
-                   color: st.here || st.side === "BUY" ? Theme.info : Theme.ok; font.family: Theme.crtFont; font.pixelSize: lBezel.fs * 0.82 }
+                   color: st.here || st.side === "BUY" ? Theme.info : Theme.ok; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, lBezel.fs * 0.82) }
             Text { anchors.horizontalCenter: parent.horizontalCenter; width: Math.min(implicitWidth, lBezel.iw * 0.34); elide: Text.ElideRight
                    horizontalAlignment: Text.AlignHCenter
                    text: tr.up(st.name); color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: lBezel.fs * 1.12 }
-            Text { anchors.horizontalCenter: parent.horizontalCenter; text: tr.up(st.sys); color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: lBezel.fs * 0.78 }
+            Text { anchors.horizontalCenter: parent.horizontalCenter; text: tr.up(st.sys); color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, lBezel.fs * 0.78) }
         }
     }
 
@@ -1003,7 +1009,7 @@ Item {
         }
     }
     component GroupLabel: Text {
-        color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(8, 13 * tr.s); font.letterSpacing: 3 * tr.s
+        color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(12, 13 * tr.s); font.letterSpacing: 3 * tr.s
     }
 
     // ---------------------------------------------------- FIND A ROUTE deck
@@ -1080,7 +1086,7 @@ Item {
                 Text {
                     y: filterBox.bh + 6 * tr.s; width: padSel.width; elide: Text.ElideRight
                     text: ["FITS THE SHIP YOU FLY", "LARGE PADS ONLY", "MEDIUM OR LARGE PADS", "NO PAD CHECK"][padSel.shownIndex]
-                    color: Theme.dimText; font.family: Theme.labelFont; font.pixelSize: Math.max(7, 11 * tr.s); font.letterSpacing: 1.5 * tr.s
+                    color: Theme.dimText; font.family: Theme.labelFont; font.pixelSize: Math.max(12, 11 * tr.s); font.letterSpacing: 1.5 * tr.s
                 }
             }
             Item {
@@ -1098,7 +1104,7 @@ Item {
                 Text {
                     y: filterBox.bh + 6 * tr.s; width: stnSel.width; elide: Text.ElideRight
                     text: stnSel.shownIndex === 1 ? "NO PLANET SURFACE PORTS" : "SPACE AND SURFACE"
-                    color: Theme.dimText; font.family: Theme.labelFont; font.pixelSize: Math.max(7, 11 * tr.s); font.letterSpacing: 1.5 * tr.s
+                    color: Theme.dimText; font.family: Theme.labelFont; font.pixelSize: Math.max(12, 11 * tr.s); font.letterSpacing: 1.5 * tr.s
                 }
             }
         }

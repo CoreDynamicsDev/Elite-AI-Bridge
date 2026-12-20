@@ -11,6 +11,14 @@ QtObject {
     // CRT screen levels (0..1). Setup > Display faders write these; both 0 = shader off.
     // UI scale (the Bridge sets this to its scaleUnit; 1.0 in the gallery)
     property real s: 1.0
+    // v117 readability (Dec 13: "things are too small ... if you have a 21" screen or smaller,
+    // you aren't reading all this"). Sizes are designed at 2560x1440 and shrink with the window, so a
+    // 18 px label was 13.5 px at 1920x1080. CRT text never goes below minCrt now: 1440p looks the same,
+    // smaller windows keep readable text and the panels make room instead.
+    readonly property real minCrt: 18
+    // v123: notes and descriptions in the label font: 14 px when the window has the height, 12 px on small screens
+    readonly property real minNote: s >= 0.62 ? 14 : 12
+    function crt(px, floor) { return Math.max(floor === undefined ? minCrt : floor, px * s) }
     // CRT levels: from the Bridge's saved settings when it is running, gallery defaults otherwise
     readonly property bool _hasBridge: typeof bridge !== "undefined" && bridge !== null
     property real crtStatic: _hasBridge && bridge.crtStatic !== undefined ? bridge.crtStatic / 100 : 0.5

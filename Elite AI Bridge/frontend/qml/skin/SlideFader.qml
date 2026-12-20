@@ -43,7 +43,7 @@ Item {
             Text {
                 visible: index % 5 === 0
                 text: index * 10
-                font.family: Theme.labelFont; font.pixelSize: Math.max(9, 12 * fader.k); color: "#c8e1d7be"
+                font.family: Theme.labelFont; font.pixelSize: Math.max(12, 12 * fader.k); color: "#c8e1d7be"
                 x: fader.vertical ? fader.slotX - 62 * fader.k : fader.slotX + p * fader.slotLen - width / 2
                 y: fader.vertical ? fader.slotY + fader.slotLen - p * fader.slotLen - height / 2 : fader.slotY + 30 * fader.k
             }
@@ -77,7 +77,7 @@ Item {
     Text {
         visible: fader.note !== ""; text: fader.note.toUpperCase(); width: fader.vertical ? fader.width : fader.slotLen
         horizontalAlignment: fader.vertical ? Text.AlignHCenter : Text.AlignLeft; wrapMode: Text.WordWrap
-        font.family: Theme.labelFont; font.pixelSize: Math.max(9, 12 * fader.k); font.letterSpacing: 1.5 * fader.k; color: "#8ce1d7be"
+        font.family: Theme.labelFont; font.pixelSize: Math.max(12, 12 * fader.k); font.letterSpacing: 1.5 * fader.k; color: "#8ce1d7be"
         x: fader.vertical ? 0 : fader.slotX; y: fader.vertical ? fader.slotY + fader.slotLen + 54 * fader.k : fader.slotY + 50 * fader.k
     }
     // drag anywhere along the slot; click jumps there

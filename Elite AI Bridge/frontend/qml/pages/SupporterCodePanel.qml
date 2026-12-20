@@ -10,7 +10,7 @@ Item {
     signal closeRequested()
     readonly property real s: Theme.s
     component Blurb: Text {
-        color: Theme.plateText; opacity: 0.85; font.family: Theme.labelFont; font.pixelSize: Math.max(10, 16 * supPanel.s); wrapMode: Text.WordWrap; lineHeight: 1.1
+        color: Theme.plateText; opacity: 0.85; font.family: Theme.labelFont; font.pixelSize: Math.max(14, 16 * supPanel.s); wrapMode: Text.WordWrap; lineHeight: 1.1
     }
     visible: supPanel.open
     z: 51
@@ -58,7 +58,7 @@ Item {
             x: 16 * supPanel.s; y: supBlurb.y + supBlurb.height + 14 * supPanel.s
             width: parent.width - 32 * supPanel.s; height: supRow.y - y - 16 * supPanel.s
             pad: 12 * supPanel.s
-            readonly property real fs: Math.max(14, Math.min(28 * supPanel.s, height / 7))
+            readonly property real fs: Math.max(Theme.minCrt, Math.min(28 * supPanel.s, height / 7))
             Column {
                 x: supBezel.width * 0.05 + 18 * supPanel.s; anchors.verticalCenter: parent.verticalCenter
                 width: supBezel.width - 2 * x
@@ -87,7 +87,7 @@ Item {
                 Text {
                     visible: !bridge.supporterOk && supPanel.tried === ""
                     width: parent.width; wrapMode: Text.WordWrap
-                    font.family: Theme.crtFont; font.pixelSize: supBezel.fs * 0.8; color: Theme.dimText
+                    font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, supBezel.fs * 0.8); color: Theme.dimText
                     text: "WANT ONE? THE TIP KEY UP TOP HAS THE DETAILS."
                 }
             }
@@ -104,7 +104,7 @@ Item {
                     id: supInput
                     anchors.fill: parent; anchors.margins: 12 * supPanel.s
                     verticalAlignment: TextInput.AlignVCenter
-                    color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: Math.max(12, 20 * supPanel.s)
+                    color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: Theme.crt(20)
                     selectByMouse: true; maximumLength: 400
                     Keys.onReturnPressed: (e) => { if (!e.isAutoRepeat) supPanel.check() }
                     Keys.onEnterPressed: (e) => { if (!e.isAutoRepeat) supPanel.check() }

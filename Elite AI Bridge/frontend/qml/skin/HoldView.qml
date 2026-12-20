@@ -33,7 +33,8 @@ Item {
         visible: hv.view === 1
         anchors.fill: parent
         pad: 12 * hv.s
-        readonly property real fs: Math.max(11, 20 * hv.s)
+        // v118: rows fill the panel, never below the floor
+        readonly property real fs: Math.max(Theme.minCrt, Math.min(Theme.crt(32, 26), (height - 40 * hv.s) / (Math.max(10, rows.length) * 1.5)))
         readonly property var rows: {
             var out = [], last = ""
             var src = bridge.shipLoadout || []
@@ -53,7 +54,7 @@ Item {
                 width: lList.list.width - (lList.overflow ? 0 : 26 * hv.s)
                 height: lList.fontSize * (modelData.head ? 1.7 : 1.3)
                 Text { visible: !!modelData.head; anchors.bottom: parent.bottom; text: String(modelData.head || ""); color: Theme.dimText
-                       font.family: Theme.crtFont; font.pixelSize: lList.fontSize * 0.8; font.letterSpacing: 2 * hv.s }
+                       font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, lList.fontSize * 0.8); font.letterSpacing: 2 * hv.s }
                 Text { visible: !modelData.head; x: 6 * hv.s; anchors.verticalCenter: parent.verticalCenter; width: parent.width * 0.62; elide: Text.ElideRight
                        text: String(modelData.name || ""); color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: lList.fontSize }
                 Text { visible: !modelData.head; anchors.right: parent.right; anchors.rightMargin: 4 * hv.s; anchors.verticalCenter: parent.verticalCenter
@@ -71,13 +72,14 @@ Item {
         pad: 12 * hv.s
         readonly property real iw: width - pad * 2
         readonly property real ih: height - pad * 2
-        readonly property real fs: Math.max(11, 20 * hv.s)
+        // v118: header, bar and rows size from the panel (at least 8 rows' worth), never below the floor
+        readonly property real fs: Math.max(Theme.minCrt, Math.min(Theme.crt(34, 26), ih / ((Math.max(5, hv.cargo.length) + 4) * 1.35)))
         Text { x: 14 * hv.s; y: 8 * hv.s
                text: hv.cap > 0 ? hv.num(hv.used) + " OF " + hv.num(hv.cap) + " T" : hv.num(hv.used) + " T"
                color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: hBezel.fs }
         Text { anchors.right: parent.right; anchors.rightMargin: 14 * hv.s; y: 8 * hv.s
                text: hv.cargo.length + " TYPE" + (hv.cargo.length === 1 ? "" : "S") + "  //  " + hv.limpets + " LIMPET" + (hv.limpets === 1 ? "" : "S")
-               color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: hBezel.fs * 0.8 }
+               color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, hBezel.fs * 0.8) }
         // stacked hold bar
         Rectangle {
             id: holdBar
@@ -100,10 +102,10 @@ Item {
         Item {
             id: cHead
             x: 14 * hv.s; y: holdBar.y + holdBar.height + 10 * hv.s
-            width: hBezel.iw - 28 * hv.s - 26 * hv.s; height: hBezel.fs * 0.8
-            Text { text: "COMMODITY"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: hBezel.fs * 0.68 }
-            Text { x: parent.width * 0.72 - width; text: "TONS"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: hBezel.fs * 0.68 }
-            Text { anchors.right: parent.right; text: "NOTE"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: hBezel.fs * 0.68 }
+            width: hBezel.iw - 28 * hv.s - 26 * hv.s; height: Math.max(Theme.minCrt, hBezel.fs * 0.68) * 1.2
+            Text { text: "COMMODITY"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, hBezel.fs * 0.68) }
+            Text { x: parent.width * 0.72 - width; text: "TONS"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, hBezel.fs * 0.68) }
+            Text { anchors.right: parent.right; text: "NOTE"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, hBezel.fs * 0.68) }
         }
         PhosphorList {
             id: cList
@@ -124,7 +126,7 @@ Item {
                        text: hv.num(modelData.qty); color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: cList.fontSize }
                 Text { anchors.right: parent.right; anchors.rightMargin: 4 * hv.s; anchors.verticalCenter: parent.verticalCenter
                        text: modelData.stolen > 0 ? (modelData.stolen < modelData.qty ? hv.num(modelData.stolen) + " STOLEN" : "STOLEN") : (modelData.drones ? "DRONES" : "")
-                       color: modelData.stolen > 0 ? Theme.info : Theme.dimText; font.family: Theme.crtFont; font.pixelSize: cList.fontSize * 0.85 }
+                       color: modelData.stolen > 0 ? Theme.info : Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, cList.fontSize * 0.85) }
             }
         }
         Text {

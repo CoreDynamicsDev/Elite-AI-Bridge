@@ -1,5 +1,57 @@
 # Changelog
 
+## 2.1.1 - 2026-12-20
+
+### New
+- Easier to read: bigger text on every page with a minimum text size, so a 1080p or smaller
+  screen is readable from your seat. Lists fill their panels, Navigation and Missions got tabs,
+  Combat keeps own ship, support and session on one plate, the header and identity strip are
+  slimmer, and Any Screen text is bigger too.
+- Colony NEXT STEP screen: what to buy, how much and where, with NEXT ITEM and NEXT STOP. It
+  picks a station your ship can land at with enough stock for one load, and docking at a listed
+  station picks it. NEXT ITEM shows the SHOPPING LIST, NEXT STOP shows WHERE TO BUY.
+- Colony DELIVER key: hands the whole hold to the construction site and waits for the game to
+  confirm it.
+- Colony voice: WRONG CARGO once when cargo the site doesn't need comes aboard.
+- Any Screen: Colony page (NEXT STEP, shopping list, where to buy, tap a row to pick it), Trade
+  setup (FIND BEST, best trades, market here), ready-made setups (Flying, Colony, Trade, Combat,
+  Route), scrolling on phones upright and sideways, and a LINK light that reconnects on its own
+  and works as a refresh key.
+- bHaptics TactSuit vests on the new Setup > DEVICES page (off by default): boost ring, FSD
+  charge and jump, supercruise, glide hum, Auto Launch jolt and pad hum, hits, shields,
+  interdiction, and GAME SOUND that follows the game's own audio (left and right), with
+  STRENGTH and SOUND SENSITIVITY. Other bHaptics gear copies the vest (untested). Shows whether
+  bHaptics Player is running.
+- AUTO HONK (Setup > Automation, off by default): after a jump, when it's safe, the Bridge
+  switches to Analysis mode, picks the fire group and trigger you set, holds the Discovery
+  Scanner and puts everything back. NEW only scans systems you haven't visited. If no scan
+  happens it says so and pauses until you change the group or trigger.
+- Debrief: EARNED PER HOUR first, NET PER HOUR, COLONY DELIVERIES (construction sites pay
+  without a journal line; the Bridge works it out from your balance) and HAULED PER HOUR.
+- Kokoro voice engine with ten more voices: HEART, BELLA, SARAH, NICOLE, EMMA, MICHAEL, FENRIR,
+  PUCK, GEORGE and FABLE (American and British, women and men). Picking KOKORO installs what it needs and
+  downloads the voice files once, with a progress bar. Voice models now come from the Elite AI
+  Bridge Voices mirror on GitHub first.
+- Callouts: a warning before the first automatic boost of a series on Talkative, "jump didn't
+  start" when a jump doesn't begin, and Trade BUY / SELL plots name the station.
+- Setup > Controls flags a Bridge shortcut key that Elite also uses (ELITE USES IT).
+
+### Fixed
+- Checking whether Elite is running no longer holds up the main loop (slow PCs saw gaps in live
+  data).
+- The AI no longer says hardpoints are out while you're in supercruise.
+- A hull-only repair now sets the hull back to 100% (only REPAIR ALL did before).
+- Colony ships show and are spoken as "Colonisation Ship <name>" instead of Elite's raw key.
+- Jump countdown was one off.
+- Push to talk: speech is sent as English, and a silent or accidental press no longer reaches
+  the AI.
+- Support files show the supporter code status.
+
+### Changed
+- The installer clears the old version's program files before copying the new ones, so removed
+  files don't linger. Settings, logs, voices and the runtime are kept.
+- Unused code removed.
+
 ## 2.1.0 - 2026-12-12
 
 ### New

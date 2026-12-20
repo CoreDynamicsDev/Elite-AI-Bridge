@@ -18,7 +18,7 @@ from pathlib import Path
 # key, name, metric, levels, unit (for progress), what you did (earned), what to do (locked)
 # Three levels: I bronze, II silver, III gold. One level: gold.
 FAMILIES = [
-    # everyone gets this one, a few seconds after the Bridge first starts (Michael 2026-11-24)
+    # everyone gets this one, a few seconds after the Bridge first starts (the developer 2026-11-24)
     ("welcome", "WELCOME ABOARD", "welcome", [1], "",
      "TRIED SOMETHING NEW: THE BRIDGE", "Start the Bridge."),
     ("hours", "FLIGHT HOURS", "hours", [10, 100, 1000], "HOURS",
@@ -43,7 +43,7 @@ FAMILIES = [
      "FOUND THE HOLIDAY DECORATIONS", "Holidays have decorations. Try clicking one."),
     ("lostcargo", "LOST CARGO", "lost_cargo", [1], "",
      "FOUND THE LOST CARGO", "A secret. Keep looking."),
-    # added 2026-11-24 (Michael: "build them all")
+    # added 2026-11-24 ("build them all")
     ("scoop", "SUN DRINKER", "scooped_t", [1000, 10000, 100000], "T SCOOPED",
      "{n} TONS OF FUEL SCOOPED", "Scoop {n} tons of fuel from stars with the Bridge running."),
     ("longhaul", "LONG HAUL", "ly", [1000, 10000, 100000], "LY",

@@ -4,7 +4,7 @@ A code is one line the supporter pastes into Setup > Status > SUPPORTER CODE:
 
     EAB1-<base64url of payload + 64-byte Ed25519 signature>
 
-Michael's code tool (Supporter_Tool, on his PC only) signs the payload with his
+the developer's code tool (Supporter_Tool, on his PC only) signs the payload with his
 private key. The Bridge checks the signature here with the public key below, so
 it works offline and nobody can make a code without the private key.
 
@@ -30,7 +30,7 @@ from __future__ import annotations
 import base64
 import hashlib
 
-# Public half of Michael's signing key. The private half never leaves his PC.
+# Public half of the developer's signing key. The private half never leaves his PC.
 PUBLIC_KEY_HEX = "c76074af5848ee7328c85143bce05c58c9ae36883bbc1eb5e4c57ef9d2a29529"
 
 PREFIX = "EAB1-"
@@ -40,7 +40,7 @@ FLAG_TEST_PILOT = 1 << 0
 FLAG_FOUNDING = 1 << 1
 FLAG_ALL_ACCESS = 1 << 2
 FLAG_PATCH_TEST = 1 << 3      # testers: every patch unlocked so they can all be checked
-# Everything, now and later, for life (Michael 2026-11-24): founding supporters, test
+# Everything, now and later, for life (the developer 2026-11-24): founding supporters, test
 # pilots, and anyone given ALL ACCESS. A new theme or extra never needs a new code for them.
 ALL_ACCESS_FLAGS = FLAG_TEST_PILOT | FLAG_FOUNDING | FLAG_ALL_ACCESS
 NAME_MAX = 24

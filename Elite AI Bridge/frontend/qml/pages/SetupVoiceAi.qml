@@ -25,13 +25,14 @@ Item {
     readonly property real rowH: Math.max(52 * s, Math.min(70 * s, bodyH / 12))
 
     component Blurb: Text {
-        color: Theme.plateText; opacity: 0.85; font.family: Theme.labelFont; font.pixelSize: Math.max(10, 16 * va.s); wrapMode: Text.WordWrap; lineHeight: 1.1
+        color: Theme.plateText; opacity: 0.85; font.family: Theme.labelFont; font.pixelSize: Math.max(Theme.minNote, 16 * va.s); wrapMode: Text.WordWrap; lineHeight: 1.1
     }
     component Label2: Text {
-        color: Theme.plateText; font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(11, 18 * va.s); font.letterSpacing: 2 * va.s
+        color: Theme.plateText; font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(12, 18 * va.s); font.letterSpacing: 2 * va.s
     }
     component Line: Text {
-        color: Theme.plateText; opacity: 0.7; font.family: Theme.labelFont; font.pixelSize: Math.max(9, 14 * va.s); wrapMode: Text.WordWrap
+        visible: Theme.s >= 0.62          // v123: small screens drop these one-liners so the faders fit
+        color: Theme.plateText; opacity: 0.7; font.family: Theme.labelFont; font.pixelSize: Math.max(Theme.minNote, 14 * va.s); wrapMode: Text.WordWrap
     }
     // < VALUE > picker for a list; shows the new value at once, follows the backend after
     component Stepper: Item {
@@ -60,7 +61,7 @@ Item {
         Rectangle {
             x: prev.width + 6 * va.s; width: parent.width - prev.width * 2 - 12 * va.s; height: parent.height
             radius: 5 * va.s; color: Theme.t("#06140b"); border.color: Theme.t("#2e4a36")
-            Text { anchors.centerIn: parent; text: String(sp.shown || "-").toUpperCase(); color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: Math.max(13, 26 * va.s) }
+            Text { anchors.centerIn: parent; text: String(sp.shown || "-").toUpperCase(); color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: Theme.crt(26) }
         }
         LitButton { anchors.right: parent.right; width: height; height: parent.height; centered: true; title: ">"; repeatMs: 60; onActivated: sp.step(1) }
     }
@@ -68,13 +69,49 @@ Item {
     // ================================================================= SHIP VOICE
     Plate {
         id: voicePlate
-        x: 0; y: 0; width: va.leftW; height: va.bodyH * 0.64
+        // v123: more room for the voice settings when the panel below only holds one line (Core), or on small screens
+        x: 0; y: 0; width: va.leftW; height: va.bodyH * (va.core ? 0.78 : (Theme.s < 0.62 ? 0.72 : 0.665))
         screwSize: 13 * va.s
         Dymo { x: 26 * va.s; y: 14 * va.s; text: "SHIP VOICE" }
         Blurb { id: vb; x: 26 * va.s; y: 56 * va.s; width: parent.width - 52 * va.s
+                visible: !offer.visible
                 text: "How the ship sounds and how much it talks. VOICE TEST below plays a sample." }
+        // v113: offer the second voice engine until it's installed (or the pilot says no thanks)
+        Rectangle {
+            id: offer
+            readonly property string kst: String(bridge.voiceKokoroState || "")
+            visible: kst !== "READY" && !bridge.kokoroOfferHidden && String(bridge.voiceEngineMode || "") !== "KOKORO"
+            x: 26 * va.s; y: 52 * va.s; width: parent.width - 52 * va.s; height: 54 * va.s
+            radius: 6 * va.s; color: Theme.t(Qt.rgba(0.49, 1, 0.61, 0.08)); border.color: Theme.ok; border.width: Math.max(1, 2 * va.s)
+            SequentialAnimation on border.color { loops: Animation.Infinite; running: offer.visible
+                ColorAnimation { to: Theme.t(Qt.rgba(0.49, 1, 0.61, 0.35)); duration: 1100; easing.type: Easing.InOutSine }
+                ColorAnimation { to: Theme.ok; duration: 1100; easing.type: Easing.InOutSine } }
+            Text {
+                x: 14 * va.s; anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - x - tryKey.width - noKey.width - 40 * va.s; elide: Text.ElideRight
+                color: Theme.t("#bfffd0"); font.family: Theme.crtFont; font.pixelSize: 26 * va.s
+                text: offer.kst === "INSTALLING" ? "SETTING UP KOKORO // STEP 1 OF 2"
+                      : offer.kst === "DOWNLOADING" ? "INSTALLING KOKORO VOICES " + Math.max(0, Number(bridge.voiceKokoroProgress)) + "%"
+                      : "NEW // A SECOND VOICE ENGINE WITH 10 MORE VOICES"
+            }
+            LitButton {
+                id: tryKey
+                anchors.right: noKey.left; anchors.rightMargin: 10 * va.s; anchors.verticalCenter: parent.verticalCenter
+                width: 150 * va.s; height: 40 * va.s; centered: true; on: true; pressWhenOn: true
+                title: (offer.kst === "DOWNLOADING" || offer.kst === "INSTALLING") ? "VIEW" : "TRY IT"
+                onActivated: if (va.app) va.app.kokoroInstallerOpen = true
+            }
+            LitButton {
+                id: noKey
+                anchors.right: parent.right; anchors.rightMargin: 8 * va.s; anchors.verticalCenter: parent.verticalCenter
+                width: 150 * va.s; height: 40 * va.s; centered: true
+                visible: offer.kst !== "DOWNLOADING" && offer.kst !== "INSTALLING"
+                title: "NO THANKS"
+                onActivated: bridge.setKokoroOfferHidden(true)
+            }
+        }
         Column {
-            x: 26 * va.s; y: vb.y + vb.height + 12 * va.s
+            x: 26 * va.s; y: (offer.visible ? offer.y + offer.height : vb.y + vb.height) + 12 * va.s
             width: parent.width - 52 * va.s
             spacing: 10 * va.s
             // talk level
@@ -95,28 +132,74 @@ Item {
                     onPicked: (i) => { if (i !== currentIndex) bridge.setVoiceAttention(values[i]) }
                 }
             }
+            // v112: voice engine. Each engine has its own voice list; the voice picked on each is remembered.
+            Item {
+                width: parent.width; height: va.rowH
+                readonly property string eng: String(bridge.voiceEngineMode || "AUTO").toUpperCase()
+                readonly property string kst: String(bridge.voiceKokoroState || "")
+                Column {
+                    anchors.verticalCenter: parent.verticalCenter; width: parent.width - engSel.width - 16 * va.s
+                    Label2 { text: "VOICE ENGINE" }
+                    Line {
+                        id: engLine
+                        width: parent.width; maximumLineCount: 2; elide: Text.ElideRight
+                        readonly property bool warn: String(bridge.voiceEngineNote || "") !== ""
+                                                     || (parent.parent.eng === "KOKORO" && (parent.parent.kst === "FAILED" || parent.parent.kst === "NO PACKAGE"))
+                        color: warn ? Theme.info : Theme.plateText
+                        opacity: warn ? 1.0 : 0.7
+                        text: String(bridge.voiceEngineNote || "") !== "" ? String(bridge.voiceEngineNote)
+                              : parent.parent.eng === "KOKORO" ? String(bridge.voiceKokoroStatus || "")
+                              : parent.parent.eng === "WINDOWS" ? "The plain Windows voice. Always there."
+                              : "Built in. Runs on this PC, offline."
+                    }
+                }
+                SelectorRow {
+                    id: engSel
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    readonly property var values: ["SUPERTONIC", "KOKORO", "WINDOWS"]
+                    options: values
+                    buttonWidth: 132 * va.s; buttonHeight: 48 * va.s; textScale: 1.0
+                    currentIndex: parent.eng === "KOKORO" ? 1 : (parent.eng === "WINDOWS" ? 2 : 0)
+                    onPicked: (i) => {
+                        if (i === currentIndex) return
+                        // v113: until Kokoro is installed, its key opens the mini installer instead
+                        if (values[i] === "KOKORO" && String(bridge.voiceKokoroState || "") !== "READY") {
+                            if (va.app) va.app.kokoroInstallerOpen = true
+                            return
+                        }
+                        nameStep.pending = ""; bridge.setVoiceTuning("engine", values[i])
+                    }
+                }
+                // download progress under the whole row while Kokoro's files come in
+                BlockBar {
+                    visible: Number(bridge.voiceKokoroProgress) >= 0
+                    anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                    height: 6 * va.s
+                    value: Math.max(0, Number(bridge.voiceKokoroProgress)) / 100
+                }
+            }
             // voice + pitch
             Row {
-                width: parent.width; height: va.rowH * 1.4; spacing: 20 * va.s
+                width: parent.width; height: Math.min(va.rowH * 1.4, 72 * va.s); spacing: 20 * va.s
                 Column {
                     width: (parent.width - parent.spacing) / 2; spacing: 4 * va.s
                     Label2 { text: "VOICE" }
-                    Stepper { id: nameStep; width: parent.width; height: 50 * va.s; options: bridge.voiceNameOptions; value: bridge.voiceName
+                    Stepper { id: nameStep; width: parent.width; height: 44 * va.s; options: bridge.voiceNameOptions; value: bridge.voiceName
                               onPicked: (v) => bridge.setVoiceTuning("name", v) }
                 }
                 Column {
                     width: (parent.width - parent.spacing) / 2; spacing: 4 * va.s
                     Label2 { text: "PITCH" }
-                    Stepper { id: pitchStep; width: parent.width; height: 50 * va.s; options: bridge.voicePitchOptions; value: bridge.voicePitch
+                    Stepper { id: pitchStep; width: parent.width; height: 44 * va.s; options: bridge.voicePitchOptions; value: bridge.voicePitch
                               onPicked: (v) => bridge.setVoiceTuning("pitch", v) }
                 }
             }
             Row {
-                width: parent.width; height: va.rowH * 1.4; spacing: 20 * va.s
+                width: parent.width; height: Math.min(va.rowH * 1.4, 72 * va.s); spacing: 20 * va.s
                 Column {
                     width: (parent.width - parent.spacing) / 2; spacing: 4 * va.s
                     Label2 { text: "CHARACTER" }
-                    Stepper { id: charStep; width: parent.width; height: 50 * va.s; options: bridge.voiceEffectOptions; value: bridge.voiceEffect
+                    Stepper { id: charStep; width: parent.width; height: 44 * va.s; options: bridge.voiceEffectOptions; value: bridge.voiceEffect
                               onPicked: (v) => bridge.setVoiceTuning("effect", v) }
                 }
                 Line { width: (parent.width - parent.spacing) / 2; anchors.bottom: parent.bottom; anchors.bottomMargin: 8 * va.s
@@ -124,7 +207,8 @@ Item {
             }
             // faders
             Row {
-                width: parent.width; height: 120 * va.s; spacing: 20 * va.s
+                // v123: the faders take what's left of the plate (they ran off the bottom at 1366)
+                width: parent.width; height: Math.max(64 * va.s, Math.min(120 * va.s, voicePlate.height - parent.y - y - 14 * va.s)); spacing: 20 * va.s
                 SlideFader {
                     id: strengthFader
                     width: (parent.width - parent.spacing) / 2; height: parent.height; vertical: false
@@ -167,7 +251,7 @@ Item {
             x: 16 * va.s; y: hb.y + hb.height + 10 * va.s
             width: parent.width - 32 * va.s; height: parent.height - y - 16 * va.s
             pad: 10 * va.s
-            readonly property real fs: Math.max(11, Math.min(22 * va.s, (height - 20 * va.s) / 6))
+            readonly property real fs: Math.max(Theme.minCrt, Math.min(22 * va.s, (height - 20 * va.s) / 6))
             Column {
                 x: 14 * va.s; y: 8 * va.s; width: hearBezel.width - 2 * hearBezel.pad - 28 * va.s
                 spacing: 2 * va.s
@@ -180,14 +264,14 @@ Item {
                     ]
                     Item {
                         width: parent.width; height: hearBezel.fs * 1.3
-                        Text { text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: hearBezel.fs * 0.8; anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, hearBezel.fs * 0.8); anchors.verticalCenter: parent.verticalCenter }
                         Text { anchors.right: parent.right; width: parent.width * 0.68; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight
                                text: String(modelData[1]).toUpperCase(); color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: hearBezel.fs; anchors.verticalCenter: parent.verticalCenter }
                     }
                 }
                 Item {
                     width: parent.width; height: hearBezel.fs * 1.4
-                    Text { id: lvl; text: "MIC LEVEL"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: hearBezel.fs * 0.8; anchors.verticalCenter: parent.verticalCenter }
+                    Text { id: lvl; text: "MIC LEVEL"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, hearBezel.fs * 0.8); anchors.verticalCenter: parent.verticalCenter }
                     BlockBar { x: parent.width * 0.32; anchors.verticalCenter: parent.verticalCenter; width: parent.width * 0.68; height: parent.height * 0.55
                                segments: 12; value: Number(bridge.voiceMicMeter || 0) }
                 }
@@ -213,7 +297,7 @@ Item {
                     width: parent.width; wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight
                     visible: String(bridge.micCheckState) === "DONE" && String(bridge.micCheckDetail) !== ""
                     text: String(bridge.micCheckDetail).toUpperCase()
-                    color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: hearBezel.fs * 0.8
+                    color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, hearBezel.fs * 0.8)
                 }
             }
         }
@@ -253,7 +337,7 @@ Item {
                 }
                 Timer { id: aiOffTimer; interval: 4000; onTriggered: aiOffKey.armed = false }
             }
-            // 2.1 (Lab v105): OpenAI's billing page without going back through the wizard (Dec 12 testing)
+            // 2.1 (Lab v105): OpenAI's billing page without going back through the wizard (Dec 12)
             LitButton {
                 id: billingKey
                 visible: !va.core
@@ -284,9 +368,9 @@ Item {
                     ]
                     Column {
                         width: parent.cw
-                        Text { text: modelData[0]; color: Theme.plateText; opacity: 0.7; font.family: Theme.labelFont; font.pixelSize: Math.max(9, 13 * va.s); font.letterSpacing: 2 * va.s }
+                        Text { text: modelData[0]; color: Theme.plateText; opacity: 0.7; font.family: Theme.labelFont; font.pixelSize: Math.max(12, 13 * va.s); font.letterSpacing: 2 * va.s }
                         Text { width: parent.width; elide: Text.ElideRight; text: String(modelData[1]).toUpperCase(); color: modelData[2]
-                               font.family: Theme.crtFont; font.pixelSize: Math.max(13, 24 * va.s); style: Text.Outline; styleColor: "#40000000" }
+                               font.family: Theme.crtFont; font.pixelSize: Theme.crt(24); style: Text.Outline; styleColor: "#40000000" }
                     }
                 }
             }
@@ -332,7 +416,7 @@ Item {
                     radius: 5 * va.s; color: Theme.t("#06140b"); border.color: Theme.t("#2e4a36")
                     Text { anchors.verticalCenter: parent.verticalCenter; x: 12 * va.s; width: parent.width - 24 * va.s; elide: Text.ElideRight
                            text: Number(bridge.aiSessionRuleCount || 0) + " SESSION RULE" + (Number(bridge.aiSessionRuleCount || 0) === 1 ? "" : "S") + " // RULES YOU GIVE THE AI LAST UNTIL THE BRIDGE CLOSES"
-                           color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(12, 21 * va.s) }
+                           color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Theme.crt(21) }
                 }
                 LitButton {
                     id: clearRules
@@ -369,7 +453,7 @@ Item {
                     TextArea {
                         id: ctx
                         wrapMode: TextEdit.Wrap; selectByMouse: true
-                        color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: Math.max(12, 20 * va.s)
+                        color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: Theme.crt(20)
                         placeholderText: "e.g. I'm new to combat, keep advice short."; placeholderTextColor: Theme.dimText
                         background: Item {}
                         property string saved: String(bridge.setupAiContext || "")
@@ -402,7 +486,7 @@ Item {
         Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: 4 * va.s; height: parent.height; radius: 2 * va.s; color: "#0b0b0a"; border.color: "#3e3b32"; border.width: 1 }
     }
     component Caption: Text {
-        color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(8, 13 * va.s); font.letterSpacing: 3 * va.s
+        color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(12, 13 * va.s); font.letterSpacing: 3 * va.s
     }
     Plate {
         id: deck

@@ -62,7 +62,7 @@ Item {
     }
 
     component Blurb: Text {
-        color: Theme.plateText; opacity: 0.85; font.family: Theme.labelFont; font.pixelSize: Math.max(10, 16 * ap.s); wrapMode: Text.WordWrap; lineHeight: 1.1
+        color: Theme.plateText; opacity: 0.85; font.family: Theme.labelFont; font.pixelSize: Math.max(Theme.minNote, 16 * ap.s); wrapMode: Text.WordWrap; lineHeight: 1.1
     }
 
     // ================================================================= ANY SCREEN: switch, address, code, QR
@@ -88,7 +88,7 @@ Item {
                 Text { text: "ANY SCREEN"; color: Theme.plateText; font.family: Theme.labelFont; font.weight: Font.DemiBold
                        font.pixelSize: Math.max(12, 22 * ap.s); font.letterSpacing: 2 * ap.s }
                 Text { text: "Off by default. OFF forgets every paired device."; color: Theme.plateText; opacity: 0.7
-                       font.family: Theme.labelFont; font.pixelSize: Math.max(9, 14 * ap.s) }
+                       font.family: Theme.labelFont; font.pixelSize: Math.max(Theme.minNote, 14 * ap.s) }
             }
             OnOffPair {
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
@@ -103,9 +103,9 @@ Item {
             x: mainPlate.pad; width: mainPlate.width - mainPlate.pad * 2
             y: mainPlate.height - height - 20 * ap.s
             spacing: 3 * ap.s
-            Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.info; font.family: Theme.labelFont; font.pixelSize: Math.max(10, 15 * ap.s)
+            Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.info; font.family: Theme.labelFont; font.pixelSize: Math.max(Theme.minNote, 15 * ap.s)
                    text: "FIRST TIME ON: Windows asks to let the Bridge on your network (it may say Python). Tick Private networks and click Allow. The other device has to be on the same Wi-Fi or network as this PC." }
-            Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.plateText; opacity: 0.8; font.family: Theme.labelFont; font.pixelSize: Math.max(10, 15 * ap.s)
+            Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.plateText; opacity: 0.8; font.family: Theme.labelFont; font.pixelSize: Math.max(Theme.minNote, 15 * ap.s)
                    text: "Chrome on a phone may ask to reach devices on your local network after a QR scan. Tap Allow." }
         }
         Bezel {
@@ -115,7 +115,7 @@ Item {
             pad: 10 * ap.s
             readonly property real innerW: width - 2 * pad
             readonly property real innerH: height - 2 * pad
-            readonly property real fs: Math.max(12, Math.min(34 * ap.s, innerH / 11))
+            readonly property real fs: Math.max(Theme.minCrt, Math.min(34 * ap.s, innerH / 11))
             readonly property real qrSide: Math.min(innerH - fs * 2.6, innerW * 0.36)
             Column {
                 x: 40 * ap.s; y: Math.max(14 * ap.s, (info.innerH - height) / 2)
@@ -135,21 +135,21 @@ Item {
                     visible: ap.on && String(ap.st.network || "") === "PUBLIC"
                     width: parent.width; wrapMode: Text.WordWrap
                     text: "WINDOWS HAS THIS NETWORK SET TO PUBLIC, SO OTHER DEVICES ARE BLOCKED. SET IT TO PRIVATE: WINDOWS SETTINGS > NETWORK & INTERNET > YOUR CONNECTION."
-                    color: Theme.info; font.family: Theme.crtFont; font.pixelSize: info.fs * 0.72
+                    color: Theme.info; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, info.fs * 0.72)
                 }
                 Item { width: 1; height: info.fs * 0.6; visible: ap.on }
-                Text { visible: ap.on; text: "OPEN ON THE OTHER DEVICE"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: info.fs * 0.78 }
+                Text { visible: ap.on; text: "OPEN ON THE OTHER DEVICE"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, info.fs * 0.78) }
                 Text { visible: ap.on; text: ap.addr !== "" ? ap.addr : "NO HOME-NETWORK ADDRESS FOUND"
                        color: ap.addr !== "" ? Theme.screen : Theme.info; font.family: Theme.crtFont; font.pixelSize: info.fs * 1.55 }
                 Item { width: 1; height: info.fs * 0.45; visible: ap.on }
-                Text { visible: ap.on; text: "PAIRING CODE"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: info.fs * 0.78 }
+                Text { visible: ap.on; text: "PAIRING CODE"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, info.fs * 0.78) }
                 Text { visible: ap.on; text: String(ap.st.code || "------").split("").join(" ")
                        color: Theme.screen; font.family: Theme.crtFont; font.pixelSize: info.fs * 2.3 }
                 Text { visible: ap.on; text: "NEW CODE IN " + ap.mmss(ap.secs) + " // A CODE WORKS ONCE"
-                       color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: info.fs * 0.72 }
+                       color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, info.fs * 0.72) }
                 Text { visible: ap.on && ap.st.addresses && ap.st.addresses.length > 1; width: parent.width; elide: Text.ElideRight
                        text: "OTHER ADDRESSES: " + (ap.st.addresses ? ap.st.addresses.slice(1).join("  ") : "")
-                       color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: info.fs * 0.68 }
+                       color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, info.fs * 0.68) }
             }
         }
         // the QR sits ON the glass, not behind it: the CRT bend would warp it and stop phones reading it
@@ -186,7 +186,7 @@ Item {
             Text {
                 anchors.horizontalCenter: qrBox.horizontalCenter; y: qrBox.height + info.fs * 0.4
                 text: "SCAN TO OPEN + PAIR"; color: ap.on ? Theme.phosphor : Theme.dimText
-                font.family: Theme.crtFont; font.pixelSize: info.fs * 0.78
+                font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, info.fs * 0.78)
             }
         }
     }
@@ -207,7 +207,7 @@ Item {
             x: 16 * ap.s; y: devBlurb.y + devBlurb.height + 12 * ap.s
             width: devPlate.width - 32 * ap.s; height: devPlate.height - y - 16 * ap.s
             pad: 10 * ap.s
-            readonly property real fs: Math.max(14, Math.min(30 * ap.s, (height - 2 * pad) / 12))
+            readonly property real fs: Math.max(Theme.minCrt, Math.min(30 * ap.s, (height - 2 * pad) / 12))
             Column {
                 x: 28 * ap.s; y: 16 * ap.s; width: devBox.width - 2 * devBox.pad - 56 * ap.s
                 spacing: 22 * ap.s
@@ -222,7 +222,7 @@ Item {
                         spacing: 4 * ap.s
                         Text { text: String(modelData.name); color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: devBox.fs * 1.1 }
                         Text { width: parent.width; elide: Text.ElideRight; text: ap.savedLine(modelData)
-                               color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: devBox.fs * 0.8 }
+                               color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, devBox.fs * 0.8) }
                         Row {
                             spacing: 16 * ap.s
                             LitButton {
@@ -233,7 +233,7 @@ Item {
                             }
                             Text { anchors.verticalCenter: parent.verticalCenter
                                    text: modelData.live ? "LIVE NOW" : "LAST SEEN " + ap.ago(modelData.lastSeen)
-                                   color: modelData.live ? Theme.ok : Theme.dimText; font.family: Theme.crtFont; font.pixelSize: devBox.fs * 0.9 }
+                                   color: modelData.live ? Theme.ok : Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, devBox.fs * 0.9) }
                         }
                     }
                 }

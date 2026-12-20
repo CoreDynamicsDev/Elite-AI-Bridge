@@ -22,10 +22,10 @@ Item {
     readonly property real leftW: (width - g) * 0.48
 
     component Blurb: Text {
-        color: Theme.plateText; opacity: 0.85; font.family: Theme.labelFont; font.pixelSize: Math.max(10, 16 * so.s); wrapMode: Text.WordWrap; lineHeight: 1.1
+        color: Theme.plateText; opacity: 0.85; font.family: Theme.labelFont; font.pixelSize: Math.max(Theme.minNote, 16 * so.s); wrapMode: Text.WordWrap; lineHeight: 1.1
     }
     component Label2: Text {
-        color: Theme.plateText; font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(11, 18 * so.s); font.letterSpacing: 2 * so.s
+        color: Theme.plateText; font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(12, 18 * so.s); font.letterSpacing: 2 * so.s
     }
 
     // ---------- lists only swap when their content changes (the bridge resends every 250 ms)
@@ -64,7 +64,7 @@ Item {
         property string winDefault: ""
         signal choose(string name)
         pad: 10 * so.s
-        readonly property real fs: Math.max(12, 21 * so.s)
+        readonly property real fs: Theme.crt(21)
         PhosphorList {
             id: dlist
             x: 12 * so.s; y: 8 * so.s
@@ -85,7 +85,7 @@ Item {
                     color: parent.inUse ? Theme.ok : Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: dlist.fontSize
                 }
                 Text { visible: parent.inUse; anchors.right: parent.right; anchors.rightMargin: 8 * so.s; anchors.verticalCenter: parent.verticalCenter
-                       text: "IN USE"; color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: dlist.fontSize * 0.8 }
+                       text: "IN USE"; color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, dlist.fontSize * 0.8) }
                 PressArea { id: dPress; anchors.fill: parent; onActivated: if (!parent.inUse) { Theme.cue("tick"); dl.choose(String(modelData)) } }
             }
         }
@@ -206,7 +206,7 @@ Item {
                     Text {
                         x: 10 * so.s; anchors.verticalCenter: parent.verticalCenter; width: parent.width - rk.width - 30 * so.s; elide: Text.ElideRight
                         text: (parent.isPicked ? "> " : "") + String(modelData.label)
-                        color: Theme.plateText; font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(10, 17 * so.s); font.letterSpacing: 1.5 * so.s
+                        color: Theme.plateText; font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(Theme.minNote, 17 * so.s); font.letterSpacing: 1.5 * so.s
                     }
                     PressArea { id: rowPress; anchors.fill: parent; anchors.rightMargin: rk.width + 12 * so.s
                                 onActivated: { Theme.cue("tick"); so.pick(modelData.key) } }
@@ -227,7 +227,7 @@ Item {
         Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: 4 * so.s; height: parent.height; radius: 2 * so.s; color: "#0b0b0a"; border.color: "#3e3b32"; border.width: 1 }
     }
     component Caption: Text {
-        color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(8, 13 * so.s); font.letterSpacing: 3 * so.s
+        color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(12, 13 * so.s); font.letterSpacing: 3 * so.s
     }
     Plate {
         id: deck

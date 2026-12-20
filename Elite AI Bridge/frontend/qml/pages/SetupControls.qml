@@ -53,14 +53,15 @@ Item {
 
     function hotkeyState(r) {
         var st = String(r.hotkeyState || "")
-        if (st === "READY") return { t: "READY", c: Theme.ok }
         if (st === "NOT SET") return { t: "NOT SET", c: Theme.dimText }
+        if (r.eliteClash) return { t: "ELITE USES IT", c: Theme.bad }     // v186
+        if (st === "READY") return { t: "READY", c: Theme.ok }
         if (st === "CONFLICT") return { t: "KEY BLOCKED", c: Theme.info }
         return { t: "NOT ACTIVE", c: Theme.info }
     }
 
     component Blurb: Text {
-        color: Theme.plateText; opacity: 0.85; font.family: Theme.labelFont; font.pixelSize: Math.max(10, 16 * ct.s); wrapMode: Text.WordWrap; lineHeight: 1.1
+        color: Theme.plateText; opacity: 0.85; font.family: Theme.labelFont; font.pixelSize: Math.max(Theme.minNote, 16 * ct.s); wrapMode: Text.WordWrap; lineHeight: 1.1
     }
 
     // one click-to-bind cell (CRT style)
@@ -73,7 +74,7 @@ Item {
         property bool bad: false           // clash with Elite etc.
         property string listenText: "> PRESS A KEY... ESC = CLEAR"
         property string emptyText: "NOT SET // CLICK TO SET"
-        property real fs: Math.max(12, 23 * ct.s)
+        property real fs: Theme.crt(23)
         signal clicked()
         radius: 3 * ct.s
         color: flash === "ok" ? "#1e4a2a" : (flash === "bad" || bad ? "#2a0e0b" : (listening || waiting ? "#2a1e08" : (cellPress.containsMouse ? Theme.t("#0f2a18") : Theme.t("#07130b"))))
@@ -103,17 +104,21 @@ Item {
         readonly property bool needsAi: String(bridge.bridgeMode) === "CORE"
         readonly property bool mapped: ct.ptt !== null && String(ct.ptt.controllerState || "UNBOUND") !== "UNBOUND" && String(ct.ptt.controller || "NOT MAPPED") !== "NOT MAPPED"
         Dymo { x: 26 * ct.s; y: 14 * ct.s; text: pttPlate.needsAi ? "PUSH TO TALK // NEEDS THE AI CO-PILOT" : "PUSH TO TALK // REQUIRED" }
+        // v123: short plate -> the explanation goes so the two binding rows keep their room
         Blurb { id: pb; x: 26 * ct.s; y: 56 * ct.s; width: parent.width - 52 * ct.s
+                visible: pttPlate.height - (y + height + 26 * ct.s) >= Theme.crt(22) * 2 * 1.35 + 30 * ct.s
                 text: pttPlate.needsAi ? "Push to talk is how you speak to the AI co-pilot, so it does nothing until the AI is set up (Setup > Voice & AI). You can still set the button now."
                                        : "Hold it to talk to the ship. Click a cell, then press the button or key. Esc or Backspace clears it. Test it with MIC CHECK on Voice & AI." }
         Bezel {
             id: pttBezel
             opacity: pttPlate.needsAi ? 0.45 : 1
-            x: 16 * ct.s; y: pb.y + pb.height + 10 * ct.s
+            x: 16 * ct.s; y: pb.visible ? pb.y + pb.height + 10 * ct.s : 54 * ct.s
             width: parent.width - 32 * ct.s; height: parent.height - y - 16 * ct.s
             pad: 10 * ct.s
-            readonly property real fs: Math.max(12, 22 * ct.s)
-            readonly property real rowH: Math.min(fs * 2.1, (height - pad * 2 - 16 * ct.s) / 3.2)
+            readonly property real fs: Theme.crt(22)
+            // v123: rows never shorter than their text; the note line under them shows only when it fits
+            readonly property real rowH: Math.max(fs * 1.35, Math.min(fs * 2.1, (height - pad * 2 - 16 * ct.s) / 3.2))
+            readonly property bool noteFits: height - pad * 2 - 16 * ct.s >= rowH * 2 + fs * 0.5 + fs * 1.2
             readonly property bool clash: ct.ptt !== null && !!ct.ptt.controllerConflict
             readonly property bool ready: pttPlate.mapped || (ct.ptt !== null && String(ct.ptt.hotkeyState) === "READY")
             Column {
@@ -137,7 +142,7 @@ Item {
                     Text { anchors.right: parent.right; anchors.rightMargin: 6 * ct.s; anchors.verticalCenter: parent.verticalCenter
                            text: pttBezel.clash ? "CLASH" : (pttPlate.mapped ? "READY" : "NOT SET")
                            color: pttBezel.clash ? Theme.bad : (pttPlate.mapped ? Theme.ok : Theme.dimText)
-                           font.family: Theme.crtFont; font.pixelSize: pttBezel.fs * 0.85 }
+                           font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, pttBezel.fs * 0.85) }
                 }
                 Item {
                     width: parent.width; height: pttBezel.rowH
@@ -154,16 +159,17 @@ Item {
                         onClicked: { if (ct.capAction === "push_to_talk") bridge.cancelAnyCapture(); else bridge.beginBridgeHotkeyCaptureRowSafe(ct.pttIndex) }
                     }
                     Text { anchors.right: parent.right; anchors.rightMargin: 6 * ct.s; anchors.verticalCenter: parent.verticalCenter
-                           text: parent.st.t; color: parent.st.c; font.family: Theme.crtFont; font.pixelSize: pttBezel.fs * 0.85 }
+                           text: parent.st.t; color: parent.st.c; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, pttBezel.fs * 0.85) }
                 }
-                Item { width: parent.width; height: pttBezel.fs * 0.5 }
+                Item { visible: pttBezel.noteFits; width: parent.width; height: pttBezel.fs * 0.5 }
                 Text {
+                    visible: pttBezel.noteFits
                     width: parent.width; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
                     text: pttBezel.clash ? "> ELITE ALREADY USES THIS BUTTON: " + String(ct.ptt.controllerConflictDetail || "") + ". PICK ANOTHER."
                         : pttPlate.needsAi ? "> WORKS ONCE THE AI CO-PILOT IS SET UP."
                         : (pttBezel.ready ? "> READY. HOLD IT AND SPEAK, LET GO TO SEND." : "> NOT SET. THE SHIP CAN'T HEAR YOU UNTIL ONE IS SET.")
                     color: pttBezel.clash ? Theme.bad : (pttPlate.needsAi ? Theme.dimText : (pttBezel.ready ? Theme.ok : Theme.info))
-                    font.family: Theme.crtFont; font.pixelSize: pttBezel.fs * 0.9
+                    font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, pttBezel.fs * 0.9)
                 }
             }
         }
@@ -174,13 +180,16 @@ Item {
         id: cmdPlate
         x: 0; y: pttPlate.height + ct.g; width: ct.leftW; height: ct.bodyH - y
         screwSize: 13 * ct.s
-        readonly property int nReady: { var n = 0; for (var i = 0; i < ct.cmdRows.length; i++) if (String(ct.cmdRows[i].row.hotkeyState) === "READY") n++; return n }
+        readonly property int nReady: { var n = 0; for (var i = 0; i < ct.cmdRows.length; i++) if (String(ct.cmdRows[i].row.hotkeyState) === "READY" && !ct.cmdRows[i].row.eliteClash) n++; return n }
         readonly property int nBlocked: { var n = 0; for (var i = 0; i < ct.cmdRows.length; i++) if (String(ct.cmdRows[i].row.hotkeyState) === "CONFLICT") n++; return n }
         readonly property int nUnset: { var n = 0; for (var i = 0; i < ct.cmdRows.length; i++) if (String(ct.cmdRows[i].row.hotkeyState) === "NOT SET") n++; return n }
+        // v186: first Bridge key that Elite also uses (the Bridge takes the key, so that Elite control stops working)
+        readonly property var firstClash: { for (var i = 0; i < ct.cmdRows.length; i++) { var r = ct.cmdRows[i].row; if (r.eliteClash && String(r.hotkeyState) !== "NOT SET") return r } return null }
+        readonly property int nClash: { var n = 0; for (var i = 0; i < ct.cmdRows.length; i++) { var r = ct.cmdRows[i].row; if (r.eliteClash && String(r.hotkeyState) !== "NOT SET") n++ } return n }
         Dymo { x: 26 * ct.s; y: 14 * ct.s; text: "BRIDGE SHORTCUT KEYS" }
         Text { anchors.right: parent.right; anchors.rightMargin: 26 * ct.s; y: 20 * ct.s
-               text: cmdPlate.nReady + " READY" + (cmdPlate.nBlocked ? " // " + cmdPlate.nBlocked + " BLOCKED" : "") + (cmdPlate.nUnset ? " // " + cmdPlate.nUnset + " NOT SET" : "")
-               color: cmdPlate.nBlocked ? Theme.info : Theme.plateText; font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(10, 15 * ct.s); font.letterSpacing: 2 * ct.s }
+               text: cmdPlate.nReady + " READY" + (cmdPlate.nClash ? " // " + cmdPlate.nClash + " CLASH WITH ELITE" : "") + (cmdPlate.nBlocked ? " // " + cmdPlate.nBlocked + " BLOCKED" : "") + (cmdPlate.nUnset ? " // " + cmdPlate.nUnset + " NOT SET" : "")
+               color: cmdPlate.nClash ? Theme.bad : (cmdPlate.nBlocked ? Theme.info : Theme.plateText); font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(Theme.minNote, 15 * ct.s); font.letterSpacing: 2 * ct.s }
         Blurb { id: cb; x: 26 * ct.s; y: 56 * ct.s; width: parent.width - 52 * ct.s
                 text: "Work anywhere, even while Elite has focus, so they suit a Stream Deck or HOTAS software. Click a key, press the new one (it needs Ctrl or Alt). Esc or Backspace clears it. Don't reuse a combo you gave an Elite control." }
         Bezel {
@@ -188,7 +197,7 @@ Item {
             x: 16 * ct.s; y: cb.y + cb.height + 10 * ct.s
             width: parent.width - 32 * ct.s; height: parent.height - y - 16 * ct.s - msg.height - 8 * ct.s
             pad: 10 * ct.s
-            readonly property real fs: Math.max(12, 22 * ct.s)
+            readonly property real fs: Theme.crt(22)
             PhosphorList {
                 id: cmdList
                 x: 12 * ct.s; y: 8 * ct.s
@@ -214,7 +223,7 @@ Item {
                         onClicked: { if (ct.capAction === act) bridge.cancelAnyCapture(); else bridge.beginBridgeHotkeyCaptureRowSafe(modelData.index) }
                     }
                     Text { anchors.right: parent.right; anchors.rightMargin: 6 * ct.s; anchors.verticalCenter: parent.verticalCenter
-                           text: parent.st.t; color: parent.st.c; font.family: Theme.crtFont; font.pixelSize: cmdBezel.fs * 0.85 }
+                           text: parent.st.t; color: parent.st.c; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, cmdBezel.fs * 0.85) }
                 }
             }
         }
@@ -227,10 +236,15 @@ Item {
             text: ct.capAction !== "" ? (ct.capListening ? (st.indexOf("ADD CTRL") >= 0 || st.indexOf("UNSUPPORTED") >= 0 ? st : "LISTENING // PRESS THE NEW KEY // ESC OR BACKSPACE CLEARS IT // CLICK ANYWHERE ELSE TO STOP") : "GETTING READY // RELEASING THE BRIDGE'S SHORTCUTS FOR A MOMENT")
                 : (ct.flashFor(String(ct.done.action || "")) === "bad" ? String(ct.done.text || err)
                 : (ct.flashFor(String(ct.done.action || "")) === "ok" ? "SAVED // " + String(ct.done.text || "")
-                : (st.indexOf("TIMED OUT") === 0 ? st : "Windows only lets one program own a key. KEY BLOCKED means another program has it; pick another.")))
-            color: ct.capAction !== "" ? Theme.info : (ct.flashFor(String(ct.done.action || "")) === "bad" ? Theme.bad : (ct.flashFor(String(ct.done.action || "")) === "ok" ? Theme.ok : Theme.plateText))
-            opacity: ct.capAction === "" && ct.flashFor(String(ct.done.action || "")) === "" ? 0.7 : 1
-            font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(10, 15 * ct.s); font.letterSpacing: 1 * ct.s
+                : (st.indexOf("TIMED OUT") === 0 ? st
+                : (cmdPlate.firstClash ? String(cmdPlate.firstClash.hotkey).toUpperCase() + " IS ALSO ELITE'S " + String(cmdPlate.firstClash.eliteClashDetail) + ". THE BRIDGE TAKES IT, SO THAT CONTROL STOPS WORKING. PICK ANOTHER."
+                : "Windows only lets one program own a key. KEY BLOCKED means another program has it; pick another."))))
+            readonly property bool clashMsg: ct.capAction === "" && ct.flashFor(String(ct.done.action || "")) === "" && st.indexOf("TIMED OUT") !== 0 && cmdPlate.firstClash !== null
+            wrapMode: clashMsg ? Text.WordWrap : Text.NoWrap
+            maximumLineCount: 2
+            color: ct.capAction !== "" ? Theme.info : (ct.flashFor(String(ct.done.action || "")) === "bad" ? Theme.bad : (ct.flashFor(String(ct.done.action || "")) === "ok" ? Theme.ok : (clashMsg ? Theme.bad : Theme.plateText)))
+            opacity: ct.capAction === "" && ct.flashFor(String(ct.done.action || "")) === "" && !clashMsg ? 0.7 : 1
+            font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(Theme.minNote, 15 * ct.s); font.letterSpacing: 1 * ct.s
         }
     }
 
@@ -246,7 +260,7 @@ Item {
         Dymo { x: 26 * ct.s; y: 14 * ct.s; text: "KEYS ELITE MUST HAVE" }
         Text { anchors.right: parent.right; anchors.rightMargin: 26 * ct.s; y: 20 * ct.s
                text: !elitePlate.live ? "NO PROFILE FOUND" : (ct.eliteRows.length - elitePlate.nMissing) + " SET" + (elitePlate.nMissing ? " // " + elitePlate.nMissing + " MISSING" : "")
-               color: !elitePlate.live || elitePlate.nMissing ? Theme.info : Theme.plateText; font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(10, 15 * ct.s); font.letterSpacing: 2 * ct.s }
+               color: !elitePlate.live || elitePlate.nMissing ? Theme.info : Theme.plateText; font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(Theme.minNote, 15 * ct.s); font.letterSpacing: 2 * ct.s }
         Blurb { id: eb; x: 26 * ct.s; y: 56 * ct.s; width: parent.width - 52 * ct.s
                 text: elitePlate.live ? "The Bridge presses these Elite keys for you, so they need a key in Elite's own Controls. It reads your active profile and never changes it. A missing one shows a free key you could use: tap it to see how to set it in Elite."
                                       : "No active Elite key profile found. Start Elite once, then press RESCAN ELITE. Docking, launch and combat keys from the Bridge won't work until then." }
@@ -255,7 +269,7 @@ Item {
             x: 16 * ct.s; y: eb.y + eb.height + 10 * ct.s
             width: parent.width - 32 * ct.s; height: (howBox.visible ? howBox.y - 10 * ct.s : parent.height - 16 * ct.s) - y
             pad: 10 * ct.s
-            readonly property real fs: Math.max(12, 22 * ct.s)
+            readonly property real fs: Theme.crt(22)
             PhosphorList {
                 id: eList
                 x: 12 * ct.s; y: 8 * ct.s
@@ -278,7 +292,7 @@ Item {
                            width: parent.width * 0.50; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight
                            text: parent.ready ? String(modelData.detail || "READY").toUpperCase()
                                : (String(modelData.status) === "UNAVAILABLE" ? "NO PROFILE" : "MISSING" + (modelData.suggestion ? " // TRY " + String(modelData.suggestion).toUpperCase() : ""))
-                           color: parent.ready ? Theme.dimText : Theme.info; font.family: Theme.crtFont; font.pixelSize: eBezel.fs * 0.85 }
+                           color: parent.ready ? Theme.dimText : Theme.info; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, eBezel.fs * 0.85) }
                     PressArea { id: ePress; anchors.fill: parent; onActivated: { Theme.cue("tick"); ct.pickedElite = (ct.pickedElite === index ? -1 : index) } }
                 }
             }
@@ -313,7 +327,7 @@ Item {
                 x: 16 * ct.s; width: parent.width - 32 * ct.s; anchors.verticalCenter: parent.verticalCenter
                 wrapMode: Text.WordWrap
                 color: howBox.missing ? Theme.plateText : Theme.dimText
-                font.family: Theme.labelFont; font.pixelSize: Math.max(10, 16 * ct.s); lineHeight: 1.15
+                font.family: Theme.labelFont; font.pixelSize: Math.max(Theme.minNote, 16 * ct.s); lineHeight: 1.15
                 text: !howBox.r ? "TAP A MISSING KEY ABOVE TO SEE HOW TO SET IT IN ELITE."
                     : (!howBox.missing ? String(howBox.r.label) + " IS ALREADY SET IN ELITE: " + String(howBox.r.detail || "").toUpperCase() + "."
                     : "TO SET " + String(howBox.r.label) + ":  1. IN ELITE, OPEN OPTIONS > CONTROLS > SHIP CONTROLS"

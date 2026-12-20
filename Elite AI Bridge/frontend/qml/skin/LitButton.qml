@@ -19,6 +19,7 @@ Item {
     property bool available: true
     property string unavailableReason: ""
     property int repeatMs: Theme.repeatGuardMs
+    property bool pressWhenOn: false      // v113: lit call-to-action keys (INSTALL, TRY IT) still press
     signal activated()
     signal denied(string reason)
     implicitWidth: 300; implicitHeight: 76
@@ -100,7 +101,7 @@ Item {
         available: pb.available
         guardMs: pb.repeatMs
         unavailableReason: pb.unavailableReason
-        onActivated: { if (pb.on) return; Theme.cue("click"); pb.activated() }
+        onActivated: { if (pb.on && !pb.pressWhenOn) return; Theme.cue("click"); pb.activated() }
         onDenied: (r) => pb.denied(r)
     }
 }

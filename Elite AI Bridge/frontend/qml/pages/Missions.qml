@@ -34,6 +34,23 @@ Item {
 
     // the picked mission, kept by its MissionID; first (soonest) when nothing is picked
     property string selectedId: ""
+    // v120: SELECTED MISSION and THIS SESSION share the right side as tabs (each gets the full height);
+    // picking a mission shows it
+    property int rightTab: 0
+    onSelectedIdChanged: if (selectedId !== "") rightTab = 0
+    component RightTabs: Row {
+        x: 20 * ms.s; y: 10 * ms.s
+        spacing: 10 * ms.s
+        Repeater {
+            model: ["SELECTED MISSION", "THIS SESSION" + ((ms.m.session || []).length > 0 ? " (" + (ms.m.session || []).length + ")" : "")]
+            LitButton {
+                width: (cardPlate.width - 40 * ms.s - 10 * ms.s) / 2; height: Math.max(34, 46 * ms.s)
+                title: modelData; textScale: 1.55; fitTitle: true
+                on: ms.rightTab === index
+                onActivated: ms.rightTab = index
+            }
+        }
+    }
     readonly property int selIndex: {
         for (var i = 0; i < rows.length; i++) if (rows[i].id === selectedId) return i
         return rows.length ? 0 : -1
@@ -91,18 +108,19 @@ Item {
             x: 16 * ms.s; y: 50 * ms.s; width: parent.width - 32 * ms.s; height: parent.height - 66 * ms.s
             pad: 12 * ms.s
             readonly property real iw: width - pad * 2
-            readonly property real fs: Math.max(11, 22 * ms.s)
+            // v120: rows fill the list (at least 7 missions' worth), never below the floor
+            readonly property real fs: Math.max(Theme.crt(22), Math.min(Theme.crt(30, 24), (height - 90 * ms.s) / (Math.max(7, ms.rows.length) * 2.45)))
             readonly property var cx: [0.0, 0.13, 0.50, 0.80, 1.0]   // left | mission | destination | reward (right)
             Text { x: 20 * ms.s; y: 10 * ms.s; width: lb.iw - 40 * ms.s; elide: Text.ElideRight
                    text: ms.rows.length + " ACTIVE // " + (ms.m.readyCount || 0) + " CAN BE HANDED IN HERE // " + ms.num(ms.m.rewards) + " CR IN REWARDS"
-                   color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: lb.fs * 0.85 }
+                   color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, lb.fs * 0.85) }
             Item {
                 id: head
-                x: 20 * ms.s; y: 44 * ms.s; width: lb.iw - 40 * ms.s; height: lb.fs
+                x: 20 * ms.s; y: Math.max(44 * ms.s, lb.fs * 1.5); width: lb.iw - 40 * ms.s; height: lb.fs
                 Repeater {
                     model: [["TIME LEFT", 0, 0], ["MISSION", 1, 0], ["GO TO", 2, 0], ["REWARD", 4, 1]]
                     Text { x: modelData[2] === 0 ? head.width * lb.cx[modelData[1]] : head.width * lb.cx[modelData[1]] - width
-                           text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: lb.fs * 0.72 }
+                           text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, lb.fs * 0.72) }
                 }
             }
             ListView {
@@ -124,15 +142,15 @@ Item {
                            text: modelData.name; color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: lb.fs }
                     Text { x: parent.width * lb.cx[1]; y: lb.fs * 1.2; width: parent.width * (lb.cx[2] - lb.cx[1]) - 12 * ms.s; elide: Text.ElideRight
                            text: modelData.type + " // " + modelData.need; color: modelData.done || modelData.ready ? Theme.ok : Theme.dimText
-                           font.family: Theme.crtFont; font.pixelSize: lb.fs * 0.72 }
+                           font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, lb.fs * 0.72) }
                     Text { x: parent.width * lb.cx[2]; y: 4 * ms.s; width: parent.width * (lb.cx[3] - lb.cx[2]) + 40 * ms.s; elide: Text.ElideRight
                            text: modelData.system || "-"; color: modelData.inSystem ? Theme.ok : Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: lb.fs }
                     Text { x: parent.width * lb.cx[2]; y: lb.fs * 1.2; width: parent.width * (lb.cx[3] - lb.cx[2]) + 40 * ms.s; elide: Text.ElideRight
-                           text: ms.whereText(modelData); color: modelData.inSystem ? Theme.ok : Theme.dimText; font.family: Theme.crtFont; font.pixelSize: lb.fs * 0.72 }
+                           text: ms.whereText(modelData); color: modelData.inSystem ? Theme.ok : Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, lb.fs * 0.72) }
                     Text { x: parent.width - width - 6 * ms.s; y: 4 * ms.s; text: modelData.reward > 0 ? ms.num(modelData.reward) + " CR" : "-"
                            color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: lb.fs }
                     Text { visible: modelData.ready; x: parent.width - width - 6 * ms.s; y: lb.fs * 1.2; text: "HAND IN HERE"
-                           color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: lb.fs * 0.72 }
+                           color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, lb.fs * 0.72) }
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                 onClicked: { if (!parent.picked) Theme.cue("click"); ms.selectedId = modelData.id } }
                 }
@@ -150,21 +168,23 @@ Item {
     // ================================================================= SELECTED MISSION
     Plate {
         id: cardPlate
-        x: ms.listW + ms.g; y: ms.bodyY; width: ms.width - x; height: ms.bodyH * 0.62
+        x: ms.listW + ms.g; y: ms.bodyY; width: ms.width - x; height: ms.bodyH
+        visible: ms.rightTab === 0
         screwSize: 13 * ms.s
-        Dymo { x: 26 * ms.s; y: 14 * ms.s; text: "SELECTED MISSION" }
+        RightTabs { id: cardTabs }
         Bezel {
             id: cb
-            x: 16 * ms.s; y: 50 * ms.s; width: parent.width - 32 * ms.s; height: parent.height - 66 * ms.s
+            x: 16 * ms.s; y: cardTabs.y + cardTabs.height + 10 * ms.s; width: parent.width - 32 * ms.s; height: parent.height - y - 16 * ms.s
             pad: 12 * ms.s
-            readonly property real fs: Math.max(11, 22 * ms.s)
-            readonly property real labW: 150 * ms.s
+            readonly property real fs: Math.max(Theme.crt(22), Math.min(Theme.crt(32, 26), height / 12))   // v120: fills the tall panel
+            readonly property real lfs: Math.max(Theme.minCrt, fs * 0.85)
+            readonly property real labW: Math.max(150 * ms.s, lfs * 6.2)
             Column {
                 visible: ms.sel !== null
                 x: 20 * ms.s; y: 12 * ms.s; width: cb.width - cb.pad * 2 - 40 * ms.s; spacing: 6 * ms.s
                 Text { text: ms.sel ? ms.sel.name : ""; color: Theme.screen; font.family: Theme.crtFont; font.pixelSize: cb.fs * 1.35; width: parent.width; elide: Text.ElideRight }
                 Text { text: ms.sel ? ms.sel.type + (ms.sel.wing ? " // WING" : "") + (ms.sel.giver ? " // FOR " + ms.sel.giver : "") : ""
-                       color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: cb.fs * 0.8; width: parent.width; elide: Text.ElideRight }
+                       color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: cb.lfs; width: parent.width; elide: Text.ElideRight }
                 Item { width: 1; height: 6 * ms.s }
                 Repeater {
                     model: ms.sel ? [
@@ -176,7 +196,7 @@ Item {
                     Row {
                         required property var modelData
                         spacing: 14 * ms.s
-                        Text { width: cb.labW; text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: cb.fs * 0.85 }
+                        Text { width: cb.labW; text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: cb.lfs }
                         Text { width: cb.width - cb.pad * 2 - 40 * ms.s - cb.labW - 14 * ms.s; elide: Text.ElideRight
                                text: modelData[1]; color: modelData[2]; font.family: Theme.crtFont; font.pixelSize: cb.fs }
                     }
@@ -193,14 +213,18 @@ Item {
     // ================================================================= THIS SESSION
     Plate {
         id: sessPlate
-        x: cardPlate.x; y: cardPlate.y + cardPlate.height + ms.g; width: cardPlate.width; height: ms.bodyY + ms.bodyH - y
+        x: cardPlate.x; y: cardPlate.y; width: cardPlate.width; height: cardPlate.height
+        visible: ms.rightTab === 1
         screwSize: 13 * ms.s
-        Dymo { x: 26 * ms.s; y: 14 * ms.s; text: "THIS SESSION" }
+        RightTabs { id: sessTabs }
         Bezel {
             id: sb
-            x: 16 * ms.s; y: 50 * ms.s; width: parent.width - 32 * ms.s; height: parent.height - 66 * ms.s
+            x: 16 * ms.s; y: sessTabs.y + sessTabs.height + 10 * ms.s; width: parent.width - 32 * ms.s; height: parent.height - y - 16 * ms.s
             pad: 12 * ms.s
-            readonly property real fs: Math.max(11, 20 * ms.s)
+            readonly property real fs: Math.max(Theme.crt(22), Math.min(Theme.crt(30, 24), height / (Math.max(5, (ms.m.session || []).length) * 2.6 + 2)))   // v120: fills
+            readonly property real rfs: Math.max(Theme.minCrt, fs * 0.9)
+            readonly property real kindW: Math.max(120 * ms.s, rfs * 6)
+            readonly property real cashW: Math.max(190 * ms.s, rfs * 9.5)
             readonly property real iw: width - pad * 2 - 40 * ms.s
             Column {
                 x: 20 * ms.s; y: 10 * ms.s; width: sb.iw; spacing: 4 * ms.s
@@ -210,19 +234,22 @@ Item {
                        color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: sb.fs }
                 Repeater {
                     model: ms.m.session || []
-                    Row {
+                    // v120: two lines per entry so the full mission name fits: result + money, then the name
+                    Item {
                         required property var modelData
-                        spacing: 12 * ms.s
                         readonly property color c: modelData.kind === "DONE" ? Theme.ok : Theme.info
-                        Text { width: 120 * ms.s; text: modelData.kind; color: parent.c; font.family: Theme.crtFont; font.pixelSize: sb.fs * 0.9 }
-                        Text { width: sb.iw - 120 * ms.s - 190 * ms.s - 24 * ms.s; elide: Text.ElideRight; text: modelData.name; color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: sb.fs * 0.9 }
-                        Text { width: 190 * ms.s; horizontalAlignment: Text.AlignRight
+                        width: sb.iw; height: sb.rfs * 2.5
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.t("#1f7dff9c") }
+                        Text { y: 2 * ms.s; text: modelData.kind; color: parent.c; font.family: Theme.crtFont; font.pixelSize: sb.rfs }
+                        Text { anchors.right: parent.right; y: 2 * ms.s
                                text: modelData.reward > 0 ? "+" + ms.num(modelData.reward) + " CR" : (modelData.fine > 0 ? "-" + ms.num(modelData.fine) + " CR FINE" : "")
-                               color: parent.c; font.family: Theme.crtFont; font.pixelSize: sb.fs * 0.9 }
+                               color: parent.c; font.family: Theme.crtFont; font.pixelSize: sb.rfs }
+                        Text { y: sb.rfs * 1.15; width: parent.width; elide: Text.ElideRight; text: modelData.name
+                               color: Theme.phosphor; opacity: 0.85; font.family: Theme.crtFont; font.pixelSize: sb.rfs }
                     }
                 }
                 Text { visible: (ms.m.session || []).length === 0; width: parent.width; wrapMode: Text.WordWrap
-                       text: "NOTHING HANDED IN YET THIS SESSION."; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: sb.fs * 0.9 }
+                       text: "NOTHING HANDED IN YET THIS SESSION."; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: sb.rfs }
             }
         }
     }
@@ -278,7 +305,7 @@ Item {
             width: deck.width - x - deck.cancelW - 80 * ms.s; wrapMode: Text.WordWrap
             text: "SHIP VOICE: 30 MINUTES LEFT ON A MISSION // DOCKED WHERE ONE HANDS IN\n"
                   + (bridge.setupMissionVoice ? "ON" : "OFF") + " // SETUP > AUTOMATION"
-            color: Theme.plateText; opacity: 0.7; font.family: Theme.labelFont; font.pixelSize: Math.max(9, 14 * ms.s); font.letterSpacing: 1.5 * ms.s
+            color: Theme.plateText; opacity: 0.7; font.family: Theme.labelFont; font.pixelSize: Math.max(12, 14 * ms.s); font.letterSpacing: 1.5 * ms.s
         }
         Item {
             x: deck.width - deck.cancelW - 40 * ms.s; y: deck.keyY; width: deck.cancelW; height: deck.keyH

@@ -22,7 +22,7 @@ Item {
         anchors.centerIn: parent
         text: tape.text.toUpperCase()
         font.family: Theme.labelFont; font.weight: Font.DemiBold
-        font.pixelSize: Math.max(9, (tape.small ? 13 : 17) * Theme.s); font.letterSpacing: (tape.small ? 2.5 : 3.5) * Theme.s
+        font.pixelSize: Math.max(12, (tape.small ? 13 : 17) * Theme.s); font.letterSpacing: (tape.small ? 2.5 : 3.5) * Theme.s
         color: Theme.tapeText
         style: Text.Raised; styleColor: "#30000000"
     }

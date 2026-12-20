@@ -208,6 +208,64 @@ def _apply_journal_dir(folder):
     legacy.MODULESINFO_FILE = folder / "ModulesInfo.json"
 
 
+# v174: AUTO HONK "new systems": has the commander jumped into this system before? Read from the
+# journals (FSDJump lines before this jump), cached per file in %LOCALAPPDATA%\\EliteAIBridge\\visited_systems.json.
+_HONK_CACHE_FILE = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "EliteAIBridge" / "visited_systems.json"
+
+
+def _honk_visited_before(system, ts):
+    want = str(system or "").strip().lower()
+    if not want:
+        return False
+    try:
+        cache = json.loads(_HONK_CACHE_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        cache = {}
+    files = cache.get("files", {})
+    changed = False
+    try:
+        logs = sorted(Path(legacy.JOURNAL_DIR).glob("Journal*.log"))
+    except Exception:
+        logs = []
+    for f in logs:
+        try:
+            size = f.stat().st_size
+        except Exception:
+            continue
+        old = files.get(f.name)
+        if old and old.get("size") == size:
+            continue
+        seen = {}
+        try:
+            with open(f, encoding="utf-8", errors="ignore") as fh:
+                for line in fh:
+                    if '"FSDJump"' not in line:
+                        continue
+                    try:
+                        ev = json.loads(line)
+                    except ValueError:
+                        continue
+                    name = str(ev.get("StarSystem") or "").lower()
+                    t = str(ev.get("timestamp") or "")
+                    if name and (name not in seen or t < seen[name]):
+                        seen[name] = t
+        except Exception:
+            continue
+        files[f.name] = {"size": size, "first": seen}
+        changed = True
+    if changed:
+        try:
+            _HONK_CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
+            _HONK_CACHE_FILE.write_text(json.dumps({"files": files}), encoding="utf-8")
+        except Exception:
+            pass
+    for rec in files.values():
+        t = (rec.get("first") or {}).get(want)
+        if t and (not ts or t < ts):
+            return True
+    return False
+
+
 _JOURNAL_DIR_HOW = "default"
 try:
     _jd, _JOURNAL_DIR_HOW = _resolve_journal_dir()
@@ -578,15 +636,228 @@ _MISSION_EVENTS = {"LoadGame", "Docked", "Location", "FSDJump", "CarrierJump", "
                    "CargoDepot", "Missions", "MissionCompleted", "MissionFailed", "MissionAbandoned"}
 
 
+def _qml_clean_place_name(text):
+    """v185: Elite writes colony ships as "$EXT_PANEL_ColonisationShip; Beeman Territory" with no readable
+    copy, and the nav panel can add "[$INT_PANEL_module_inactive;]". Turn those into plain words so the voice,
+    the log and the pages say "Colonisation Ship Beeman Territory". Anything else passes through unchanged."""
+    if not isinstance(text, str) or "$" not in text:
+        return text
+    t = re.sub(r"\s*\[\$[^\]]*\]", "", text).strip()
+    m = re.match(r"^\$EXT_PANEL_ColonisationShip[^;]*;\s*(.*)$", t)
+    if m:
+        rest = m.group(1).strip()
+        return ("Colonisation Ship " + rest) if rest else "Colonisation Ship"
+    return t if t else text
+
+
+def _qml_clean_event_names(e):
+    """v185: clean colony ship names in a journal event (StationName, From, Type and the like), in place, so the
+    voice, the callouts and the log after it all get the plain name."""
+    if not isinstance(e, dict):
+        return e
+    for k, v in list(e.items()):
+        if isinstance(v, str) and ("$EXT_PANEL_ColonisationShip" in v or "[$" in v):
+            c = _qml_clean_place_name(v)
+            if c != v:
+                e[k] = c
+    return e
+
+
+def _qml_repair_fixes_hull(e):
+    """v185: the journal "Repair" event (a single repair, not RepairAll) fixes the hull when its Item or Items
+    say hull or all. Only RepairAll was handled before, so a hull-only repair left the old hull value."""
+    items = e.get("Items")
+    if not isinstance(items, list):
+        items = [e.get("Item")]
+    for it in items:
+        if str(it or "").strip().lower() in ("hull", "all"):
+            return True
+    return False
+
+
 class _QmlEliteState(legacy.EliteState):
     """Commander page extras the engine reads past: Statistics (Elite's own career
     totals, written at login), Reputation (superpower standing) and Promotion
     (live rank-ups, for the rank board animation). Also keeps the ship ID, and
     clears the ship name when the new ship has none (.95 kept the previous
     ship's name after swapping to an unnamed ship)."""
+    # v138 (WrightPC support file, 2026-12-16): Elite's status file had the hardpoints flag on while he
+    # was in supercruise; the AI then told him to retract hardpoints he never deployed. Weapons can't
+    # deploy in supercruise, so there the flag never counts as hardpoints out (state, HUD, AI, callouts).
+    def flag(self, name):
+        if name == "Hardpoints" and (int(getattr(self, "flags_value", 0) or 0) & legacy.FLAGS.get("Supercruise", 1 << 4)):
+            return False
+        return super().flag(name)
+
+
+    # v140: bHaptics vest effects from game events and status changes (optional; needs bHaptics Player)
+    _QML_SOUND_WINDOW = {"boost": 8.0, "sco_start": 8.0, "launch": 8.0, "auto_launch": 6.0, "jump": 10.0, "arrival": 6.0,
+                         "drop": 5.0, "supercruise": 8.0, "touchdown": 4.0, "glide_start": 6.0}   # v158: longer 
+
+    def _qml_vest(self, name):
+        try:
+            import haptics as _haptics
+            if name in self._QML_SOUND_WINDOW:          # v150: ACTION sound listens through these moments
+                _haptics.sound_open(self._QML_SOUND_WINDOW[name])
+            _haptics.play(name)
+        except Exception:
+            pass
+
+    def _qml_vest_loop(self, flag, effect_for, every, max_s, until_jump=False, until=None):
+        """Play effect_for(seconds since start) every `every` s while `flag` stays on (at most max_s).
+        until_jump: stop once the jump starts (v144). until: extra stop test."""
+        F = legacy.FLAGS
+
+        def run():
+            t0 = time.monotonic()
+            while time.monotonic() - t0 < max_s:
+                flags = int(getattr(self, "flags_value", 0) or 0)
+                if flag and not (flags & F.get(flag, 0)):
+                    break
+                if until_jump and (flags & F.get("FSD Jump", 0) or float(self.__dict__.get("_qml_vest_jump_t", 0.0)) > t0):
+                    break
+                if until is not None and until(t0):
+                    break
+                name = effect_for(time.monotonic() - t0)
+                try:                                        # v150: keep ACTION sound listening while this lasts
+                    import haptics as _haptics
+                    _haptics.sound_open(every + 3.0)          # v158: longer tail after it ends
+                except Exception:
+                    pass
+                if name:
+                    self._qml_vest(name)
+                time.sleep(every)
+
+        threading.Thread(target=run, name="VestLoop", daemon=True).start()
+
+    def update_status(self, s):
+        old = int(getattr(self, "flags_value", 0) or 0)
+        try:   # v185: plain colony ship name for the nav panel destination
+            d = s.get("Destination") if isinstance(s, dict) else None
+            if isinstance(d, dict):
+                for k in ("Name", "Name_Localised"):
+                    if isinstance(d.get(k), str) and "$" in d[k]:
+                        d[k] = _qml_clean_place_name(d[k])
+        except Exception:
+            pass
+        result = super().update_status(s)
+        try:
+            new = int(getattr(self, "flags_value", 0) or 0)
+            F = legacy.FLAGS
+            rose = lambda k: bool(new & F.get(k, 0)) and not bool(old & F.get(k, 0))
+            # v141: FSD charge and interdiction last as long as they do in the game. Elite only rewrites
+            # Status.json when something changes, so a small timer keeps them going while the flag is on.
+            if rose("FSD Charging"):
+                self._qml_vest_loop("FSD Charging", lambda t: f"fsd_charge_{min(5, 1 + int(t / 2.0))}", 1.0, 40.0, until_jump=True)
+            if rose("Being Interdicted"):
+                self._qml_vest_loop("Being Interdicted", lambda t: "interdiction", 1.2, 60.0)
+            # v148: supercruise overcharge (Status.json Flags2 bit 20, "FSD SCO active"): surge, a push
+            # up the back while it runs, then a fade
+            f2s = int((s or {}).get("Flags2", 0) or 0) if isinstance(s, dict) else 0
+            old_sco = bool(self.__dict__.get("_qml_vest_sco", False))
+            sco = bool(f2s & (1 << 20))
+            self._qml_vest_sco = sco
+            if sco and not old_sco:
+                if time.monotonic() - float(self.__dict__.get("_qml_vest_sco_t", 0.0)) > 3.0:   # not already played by the Bridge's press
+                    self._qml_vest("sco_start")
+                self._qml_vest_loop(None, lambda t: "sco" if t >= 1.2 else None, 0.8, 60.0,
+                                    until=lambda t0: not self.__dict__.get("_qml_vest_sco", False))
+            elif old_sco and not sco:
+                self._qml_vest("sco_end")
+            # v147: planetary glide (Status.json Flags2 bit 12, "Glide Mode"): a jolt, buffeting while
+            # it lasts, then a settle when it ends
+            f2 = int((s or {}).get("Flags2", 0) or 0) if isinstance(s, dict) else 0
+            old_glide = bool(self.__dict__.get("_qml_vest_glide", False))
+            glide = bool(f2 & (1 << 12))
+            self._qml_vest_glide = glide
+            if glide and not old_glide:
+                self._qml_vest("glide_start")
+                self._qml_vest_loop(None, lambda t: None if t < 0.5 else ("glide_buffet" if t > 3 and int(t / 4.2) != int((t - 0.7) / 4.2)
+                                    else ("glide" if t < 12 else "glide_2" if t < 30 else "glide_3")), 0.7, 90.0,
+                                    until=lambda t0: not self.__dict__.get("_qml_vest_glide", False))
+            elif old_glide and not glide:
+                self._qml_vest("glide_end")
+        except Exception:
+            pass
+        return result
+
+    def _load_colonization_cache(self):
+        super()._load_colonization_cache()
+        try:   # v185: colony sites saved before the name fix show the plain name too
+            for p in (getattr(self, "colonization_projects", None) or {}).values():
+                if isinstance(p, dict) and isinstance(p.get("station"), str) and "$" in p["station"]:
+                    p["station"] = _qml_clean_place_name(p["station"])
+        except Exception:
+            pass
 
     def process_event(self, e, seed=False):
+        _qml_clean_event_names(e)   # v185 (in place)
         result = super().process_event(e, seed=seed)
+        try:   # v185: hull-only repair (seed too, so the hull is right after a restart)
+            if isinstance(e, dict) and e.get("event") == "Repair" and _qml_repair_fixes_hull(e):
+                self.hull_health = 1.0
+                self._qml_vest_hull = 1.0
+        except Exception:
+            pass
+        if not seed:
+            try:
+                ev = e.get("event")
+                if ev == "HullDamage" and e.get("PlayerPilot", True) and not e.get("Fighter"):
+                    prev = float(self.__dict__.get("_qml_vest_hull", 1.0) or 1.0)
+                    hp = float(e.get("Health", prev) or prev)
+                    self._qml_vest_hull = hp
+                    self._qml_vest("hull_hit_heavy" if prev - hp >= 0.10 or hp <= 0.25 else "hull_hit")
+                elif ev in ("RepairAll", "Docked", "Loadout"):
+                    self._qml_vest_hull = 1.0 if ev == "RepairAll" else float(e.get("HullHealth", self.__dict__.get("_qml_vest_hull", 1.0)) or 1.0)
+                    if ev == "Docked":
+                        self._qml_vest("docked")
+                elif ev == "ShieldState":
+                    self._qml_vest("shields_up" if e.get("ShieldsUp") else "shields_down")
+                elif ev == "UnderAttack" and str(e.get("Target", "You")).lower() == "you":
+                    self._qml_vest("under_attack")
+                elif ev == "DockingGranted":
+                    self._qml_vest("docking_granted")
+                elif ev == "Undocked" or (ev == "Liftoff" and e.get("PlayerControlled", True)):   # v145: launch
+                    self._qml_vest("launch")
+                    if ev == "Undocked":
+                        self._qml_vest_undock_t = time.monotonic()
+                elif ev == "Music" and str(e.get("MusicTrack") or "") == "DockingComputer":
+                    # v173: launch you started yourself from the station menu. Elite writes nothing when
+                    # you pick Launch; at Undocked the docking computer music says the ship is flying
+                    # itself out. The Bridge's own Auto Launch already has its jolt and pad hum.
+                    now = time.monotonic()
+                    if (now - float(self.__dict__.get("_qml_vest_undock_t", -1e9)) < 3.0
+                            and now - float(self.__dict__.get("_qml_vest_bridge_launch_t", -1e9)) > 120.0):
+                        self._qml_vest("auto_launch")
+                        self._qml_vest_loop(None, lambda t: "lift_rumble" if t >= 0.6 else None, 0.7, 6.5)
+                elif ev == "ApproachBody":                  # v147: planet arrival, in steps
+                    self._qml_vest("orbital_cruise")
+                elif ev == "LeaveBody":
+                    self._qml_vest("leave_body")
+                elif ev == "ApproachSettlement":
+                    self._qml_vest("settlement")
+                elif ev == "Touchdown" and e.get("PlayerControlled", True):
+                    self._qml_vest("touchdown")
+                elif ev == "FSSDiscoveryScan":              # v174: the honk landed
+                    self._qml_honk_scan_t = time.monotonic()
+                elif ev == "FSDJump":                       # v142: arriving from a hyperspace jump
+                    self._qml_honk_due = (time.monotonic(), str(e.get("StarSystem") or ""), str(e.get("timestamp") or ""))   # v174
+                    self._qml_honk_scan_t = 0.0
+                    self._qml_vest_arrive_t = time.monotonic()
+                    self._qml_vest("arrival")
+                elif ev == "SupercruiseExit":               # v142: dropping out of supercruise
+                    self._qml_vest("drop")
+                elif ev == "StartJump":
+                    self._qml_vest_jump_t = time.monotonic()            # v144: ends the FSD charge effect
+                    if str(e.get("JumpType", "")).lower() == "hyperspace":
+                        self._qml_vest("jump")
+                        # v144: witch space is calm: a faint pulse every 3 s until arrival (45 s at most)
+                        self._qml_vest_loop(None, lambda t: "witchspace" if t >= 2.5 else None, 3.0, 45.0,
+                                            until=lambda t0: float(self.__dict__.get("_qml_vest_arrive_t", 0.0)) > t0)
+                    else:
+                        self._qml_vest("supercruise")
+            except Exception:
+                pass
         try:
             ev = e.get("event")
             if not seed:
@@ -1561,6 +1832,271 @@ _QML_WARM_PHRASES = [
     "Escaping the area.", "Auto launch started.", "Clear and jump started.",
 ]
 
+
+# ---- v112: second local voice engine (Kokoro) -------------------------------------
+# Supertonic's project was archived in Sep 2026, so the Bridge gets a second offline
+# engine. Kokoro-82M (Apache 2.0) runs on the CPU like Supertonic. Its model files
+# (about 354 MB) are only downloaded when a pilot first picks KOKORO in Setup.
+# The voice list is the better-graded English voices only, under plain names.
+KOKORO_VOICES = {
+    # name shown in Setup: (Kokoro voice id, language)
+    "HEART": ("af_heart", "en-us"),
+    "BELLA": ("af_bella", "en-us"),
+    "EMMA": ("bf_emma", "en-gb"),
+    "SARAH": ("af_sarah", "en-us"),
+    "NICOLE": ("af_nicole", "en-us"),
+    "MICHAEL": ("am_michael", "en-us"),
+    "FENRIR": ("am_fenrir", "en-us"),
+    "PUCK": ("am_puck", "en-us"),
+    "GEORGE": ("bm_george", "en-gb"),
+    "FABLE": ("bm_fable", "en-gb"),
+}
+KOKORO_DEFAULT_VOICE = "HEART"
+SUPERTONIC_DEFAULT_VOICE = "F5"
+
+
+class KokoroVoice:
+    """Kokoro model files, their one-time download, and the loaded model.
+
+    State for the UI: READY, NO PACKAGE (the kokoro-onnx package isn't in this
+    runtime), NEEDS DOWNLOAD, DOWNLOADING (with percent), FAILED (with reason).
+    v182: picking KOKORO also installs its three packages (kokoro-onnx, espeakng-loader, phonemizer)
+    into the Bridge runtime first, so it works on any install, not only where the Lab installer ran.
+    They're only fetched when a pilot chooses Kokoro (phonemizer and eSpeak NG are GPL; the Bridge
+    never ships them itself)."""
+    PACKAGES = ("kokoro-onnx==0.6.1", "espeakng-loader==0.2.4", "phonemizer==3.6.0")
+
+    # Our own copy first (CoreDynamicsDev/Elite-AI-Bridge-Voices), then the original release.
+    # Files are checked by size and SHA-256, so a source only counts if it's byte-for-byte identical.
+    MIRROR = "https://github.com/CoreDynamicsDev/Elite-AI-Bridge-Voices/releases/download/kokoro-v1.0/"
+    BASE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+    FILES = (
+        ("kokoro-v1.0.onnx", 325532387, "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5"),
+        ("voices-v1.0.bin", 28214398, "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"),
+    )
+    TOTAL_BYTES = sum(f[1] for f in FILES)
+
+    def __init__(self, folder=None):
+        if folder is None:
+            env = os.environ.get("EAB_KOKORO_DIR", "").strip()
+            if env:
+                folder = Path(env)
+            else:
+                folder = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "EliteAIBridge" / "voices" / "kokoro"
+        self.folder = Path(folder)
+        self._lock = threading.Lock()
+        self._model = None
+        self._thread = None
+        self.progress = -1          # 0..100 while downloading
+        self.error = ""
+        self.downloading = False
+        self.done_bytes = 0         # v113: for the installer window
+        self.started_at = 0.0
+        self.installing = False     # v182: packages being installed (step 1 of 2)
+
+    @staticmethod
+    def package_available():
+        try:
+            import importlib.util
+            return importlib.util.find_spec("kokoro_onnx") is not None
+        except Exception:
+            return False
+
+    def files_ready(self):
+        try:
+            return all((self.folder / name).is_file() and (self.folder / name).stat().st_size == size
+                       for name, size, _sha in self.FILES)
+        except Exception:
+            return False
+
+    def state(self):
+        if self.installing:
+            return "INSTALLING"
+        if self.downloading:
+            return "DOWNLOADING"
+        if not self.package_available():
+            return "FAILED" if self.error else "NO PACKAGE"
+        if self.files_ready():
+            return "READY"
+        if self.error:
+            return "FAILED"
+        return "NEEDS DOWNLOAD"
+
+    def seconds_left(self):
+        """Rough time left in seconds while downloading, or -1 if not known yet."""
+        try:
+            if not self.downloading or self.done_bytes <= 0:
+                return -1
+            took = time.monotonic() - self.started_at
+            if took < 3.0:
+                return -1
+            rate = self.done_bytes / took
+            return int(max(0, (self.TOTAL_BYTES - self.done_bytes) / max(1.0, rate)))
+        except Exception:
+            return -1
+
+    def status_text(self):
+        st = self.state()
+        if st == "DOWNLOADING":
+            pct = max(0, int(self.progress))
+            return f"DOWNLOADING KOKORO VOICES {pct}% OF {round(self.TOTAL_BYTES / 1e6)} MB"
+        if st == "INSTALLING":
+            return "INSTALLING KOKORO // STEP 1 OF 2 // A MINUTE OR TWO"
+        if st == "NO PACKAGE":
+            return f"KOKORO NEEDS A ONE-TIME INSTALL ({round(self.TOTAL_BYTES / 1e6) + 30} MB)"
+        if st == "READY":
+            return "KOKORO READY // RUNS ON THIS PC"
+        if st == "FAILED":
+            return f"KOKORO DOWNLOAD FAILED // {self.error[:80]}"
+        return f"KOKORO NEEDS A ONE-TIME DOWNLOAD ({round(self.TOTAL_BYTES / 1e6)} MB)"
+
+    def start_download(self, on_done=None):
+        """Download the model files in the background. Safe to call again."""
+        with self._lock:
+            if self.downloading or self.installing or (self.files_ready() and self.package_available()):
+                return False
+            need_pkg = not self.package_available()
+            self.installing = need_pkg
+            self.downloading = not need_pkg
+            self.error = ""
+            self.progress = 0
+            self.done_bytes = 0
+            self.started_at = time.monotonic()
+        def run():
+            ok = False
+            try:
+                if need_pkg:
+                    self._install_packages()             # v182: step 1 of 2
+                    self.installing = False
+                    self.downloading = True
+                    self.started_at = time.monotonic()
+                if not self.files_ready():
+                    self._download_all()
+                ok = True
+            except Exception as exc:
+                self.error = str(exc) or type(exc).__name__
+                print(f"[VOICE] Kokoro download failed // {self.error}", flush=True)
+            finally:
+                self.downloading = False
+                self.installing = False
+                self.progress = 100 if ok else -1
+            if on_done is not None:
+                try:
+                    on_done(ok)
+                except Exception:
+                    pass
+        self._thread = threading.Thread(target=run, name="EliteBridge-KokoroDownload", daemon=True)
+        self._thread.start()
+        return True
+
+    def _install_packages(self):
+        """pip install the Kokoro packages into this runtime, pinned with constraints.txt so nothing the
+        Bridge already uses changes. Raises with a short reason when it fails."""
+        import subprocess
+        import importlib
+        cons = Path(__file__).resolve().parent.parent / "constraints.txt"
+        cmd = [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--progress-bar", "off"]
+        if cons.is_file():
+            cmd += ["-c", str(cons)]
+        cmd += list(self.PACKAGES)
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+        print("[VOICE] Kokoro: installing packages // " + " ".join(self.PACKAGES), flush=True)
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=900, creationflags=flags)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("package install took too long (15 min)")
+        if r.returncode != 0:
+            tail = (r.stderr or r.stdout or "").strip().splitlines()[-1:] or ["pip failed"]
+            raise RuntimeError("package install failed: " + tail[0][:120])
+        importlib.invalidate_caches()
+        if not self.package_available():
+            raise RuntimeError("packages installed but kokoro-onnx still can't be found")
+        print("[VOICE] Kokoro packages installed", flush=True)
+
+    def _download_all(self):
+        import hashlib
+        import urllib.request
+        self.folder.mkdir(parents=True, exist_ok=True)
+        done = 0
+        for name, size, sha in self.FILES:
+            target = self.folder / name
+            if target.is_file() and target.stat().st_size == size:
+                done += size
+                self.progress = int(done * 100 / self.TOTAL_BYTES)
+                continue
+            part = self.folder / (name + ".part")
+            problems = []
+            ok = False
+            mirror = os.environ.get("EAB_VOICE_MIRROR_KOKORO", "").strip() or self.MIRROR
+            for base, tries in ((mirror, 2), (self.BASE, 4)):
+                last_err = None
+                for attempt in range(tries):
+                    try:
+                        req = urllib.request.Request(base + name, headers={"User-Agent": "Elite-AI-Bridge"})
+                        h = hashlib.sha256()
+                        got = 0
+                        with urllib.request.urlopen(req, timeout=60) as resp, open(part, "wb") as fh:
+                            while True:
+                                chunk = resp.read(1 << 20)
+                                if not chunk:
+                                    break
+                                fh.write(chunk)
+                                h.update(chunk)
+                                got += len(chunk)
+                                self.done_bytes = done + got
+                                self.progress = int(min(99, (done + got) * 100 / self.TOTAL_BYTES))
+                        last_err = None
+                        break
+                    except Exception as exc:
+                        last_err = exc
+                        if attempt + 1 < tries:
+                            time.sleep((2, 5, 10, 20)[attempt])
+                where = "Bridge mirror" if base == mirror else "original"
+                if last_err is None and got == size and h.hexdigest() == sha:
+                    ok = True
+                    print(f"[VOICE] Kokoro {name} from the {where}", flush=True)
+                    break
+                problems.append(f"{where}: {last_err}" if last_err is not None else f"{where}: size or checksum didn't match")
+                self.progress = int(done * 100 / self.TOTAL_BYTES)
+            if not ok:
+                try:
+                    part.unlink()
+                except Exception:
+                    pass
+                if all("checksum" in x for x in problems):
+                    raise RuntimeError(f"{name} did not match the expected file (size or checksum)")
+                raise RuntimeError(f"{name}: " + "; ".join(problems))
+            part.replace(target)
+            done += size
+            self.progress = int(done * 100 / self.TOTAL_BYTES)
+        print(f"[VOICE] Kokoro voice files ready in {self.folder}", flush=True)
+
+    def load(self):
+        if self._model is not None:
+            return self._model
+        if not self.package_available():
+            raise RuntimeError("kokoro-onnx is not installed in this runtime")
+        if not self.files_ready():
+            raise RuntimeError("Kokoro voice files are not downloaded yet")
+        with self._lock:
+            if self._model is None:
+                from kokoro_onnx import Kokoro
+                self._model = Kokoro(str(self.folder / self.FILES[0][0]), str(self.folder / self.FILES[1][0]))
+        return self._model
+
+    def synthesize(self, text, voice_name, speed=1.0):
+        """Mono float32 audio and its sample rate for one sentence."""
+        import numpy as np
+        vid, lang = KOKORO_VOICES.get(str(voice_name or "").upper(), KOKORO_VOICES[KOKORO_DEFAULT_VOICE])
+        model = self.load()
+        with self._lock:
+            samples, sr = model.create(text, voice=vid, speed=max(0.5, min(2.0, float(speed or 1.0))), lang=lang)
+        return np.asarray(samples, dtype=np.float32).reshape(-1), int(sr)
+
+
+_KOKORO = KokoroVoice()
+
+
 class QmlVoiceWorker(legacy.VoiceSpeechWorker):
     """QML voice worker with cancellable speech and fast cold-start warm-up."""
 
@@ -1715,8 +2251,20 @@ class QmlVoiceWorker(legacy.VoiceSpeechWorker):
         spoken = re.sub(r"\b(?![A-Z]*[AEIOUY])[B-DF-HJ-NP-TV-XZ]{2,4}\b", _spell, spoken)
         return spoken
 
+    @staticmethod
+    def _clean_engine(value):
+        value = str(value or "AUTO").strip().upper()
+        if value == "SUPERTONIC":
+            return "AUTO"
+        return value if value in ("AUTO", "KOKORO", "WINDOWS") else "AUTO"
+
     def __init__(self):
         super().__init__()
+        # v112: the voice to use on the other local engine when the chosen one can't speak
+        self.fallback_voices = {"AUTO": SUPERTONIC_DEFAULT_VOICE, "KOKORO": KOKORO_DEFAULT_VOICE}
+        self.engine_note = ""             # e.g. "KOKORO UNAVAILABLE // SUPERTONIC SPOKE"
+        self.preview_busy = ""            # v113: voice name while an installer preview waits or plays
+        self._preview_since = 0.0
         self._qml_neural_warm_state = "IDLE"
         self._qml_neural_warm_started_mono = 0.0
         self._qml_neural_warm_ready_mono = 0.0
@@ -1921,34 +2469,37 @@ class QmlVoiceWorker(legacy.VoiceSpeechWorker):
 
     def _qml_sentence_key(self, spoken, cfg, first, last):
         p = self._qml_audio_params(cfg)
-        return (spoken, str(cfg.get("voice") or "M1").upper(), p["speed"], p["quality"], bool(first), bool(last),
+        return (self._clean_engine(cfg.get("engine")), spoken, str(cfg.get("voice") or "M1").upper(), p["speed"], p["quality"], bool(first), bool(last),
                 p["pitch"], p["effect"], p["strength"], round(p["volume"], 3))
 
     def _qml_synth_sentence(self, spoken, cfg, first, last):
         """Synthesize one sentence to a mono float32 array, with pitch,
         character and volume applied exactly like the .95 path."""
         import numpy as np
-        tts = self._load_supertonic()
-        _voice, style = self._qml_style(tts, cfg)
         p = self._qml_audio_params(cfg)
-        steps = p["quality"]
-        if first:
-            steps = max(5, steps - self._FIRST_STEP_CUT)
-        wav, _dur = tts.synthesize(text=spoken, voice_style=style, lang="en", total_steps=steps, speed=p["speed"])
-        wav = self._apply_voice_pitch(wav, p["pitch"])
+        if self._clean_engine(cfg.get("engine")) == "KOKORO":
+            wav, sr = _KOKORO.synthesize(spoken, cfg.get("voice"), p["speed"])
+        else:
+            tts = self._load_supertonic()
+            _voice, style = self._qml_style(tts, cfg)
+            steps = p["quality"]
+            if first:
+                steps = max(5, steps - self._FIRST_STEP_CUT)
+            wav, _dur = tts.synthesize(text=spoken, voice_style=style, lang="en", total_steps=steps, speed=p["speed"])
+            sr = int(getattr(tts, "sample_rate", 44100) or 44100)
+        wav = self._apply_voice_pitch(wav, p["pitch"], sr)
         arr = np.asarray(wav, dtype=np.float32).reshape(-1)
-        sr = int(getattr(tts, "sample_rate", 44100) or 44100)
         if p["effect"] == "RADIO" and p["strength"] > 0:
             # RADIO adds squelch clicks at both ends of each utterance. Keep them
             # at the start and end of the whole reply only, not between sentences.
             pad = int(sr * 0.012) + 2
             padded = np.concatenate([np.zeros(pad, np.float32), arr, np.zeros(pad, np.float32)])
-            out = np.asarray(self._apply_voice_character(padded.reshape(1, -1), "RADIO", p["strength"]), dtype=np.float32).reshape(-1)
+            out = np.asarray(self._apply_voice_character(padded.reshape(1, -1), "RADIO", p["strength"], sr), dtype=np.float32).reshape(-1)
             a = 0 if first else pad
             b = len(out) if last else len(out) - pad
             arr = out[a:b]
         else:
-            arr = np.asarray(self._apply_voice_character(arr.reshape(1, -1), p["effect"], p["strength"]), dtype=np.float32).reshape(-1)
+            arr = np.asarray(self._apply_voice_character(arr.reshape(1, -1), p["effect"], p["strength"], sr), dtype=np.float32).reshape(-1)
         try:
             arr = arr * float(p["volume"])
         except Exception:
@@ -1988,16 +2539,31 @@ class QmlVoiceWorker(legacy.VoiceSpeechWorker):
             engine = self._clean_engine(cfg.get("engine"))
             success = False
             super_error = ""
-            if engine in ("AUTO", "SUPERTONIC"):
-                try:
-                    self._speak_supertonic(text, cfg)
-                    success = True
-                except Exception as exc:
-                    super_error = str(exc)
-                    self.last_error = super_error
+            if engine in ("AUTO", "KOKORO"):
+                order = [engine, "KOKORO" if engine == "AUTO" else "AUTO"]
+                for n, eng in enumerate(order):
+                    if eng == "KOKORO" and n > 0 and _KOKORO.state() != "READY":
+                        continue      # never start a download just to fall back
+                    try:
+                        cfg2 = cfg if n == 0 else dict(cfg, engine=eng, voice=self.fallback_voices.get(eng))
+                        self._speak_supertonic(text, cfg2)
+                        success = True
+                        if n == 0:
+                            self.engine_note = ""
+                        else:
+                            names = {"AUTO": "SUPERTONIC", "KOKORO": "KOKORO"}
+                            self.engine_note = f"{names[engine]} UNAVAILABLE // {names[eng]} SPOKE"
+                            print(f"[VOICE] {self.engine_note} // {super_error}", flush=True)
+                        break
+                    except Exception as exc:
+                        if not super_error:
+                            super_error = str(exc)
+                        self.last_error = str(exc)
             if not success:
+                if engine != "WINDOWS":
+                    self.engine_note = "LOCAL VOICES UNAVAILABLE // WINDOWS VOICE SPOKE"
                 try:
-                    self._speak_windows(text, cfg, fallback_reason=(f"Supertonic unavailable: {super_error}" if super_error else ""))
+                    self._speak_windows(text, cfg, fallback_reason=(f"Local voice unavailable: {super_error}" if super_error else ""))
                     success = True
                 except Exception as exc:
                     self.last_error = str(exc)
@@ -2006,6 +2572,8 @@ class QmlVoiceWorker(legacy.VoiceSpeechWorker):
             if success:
                 self.spoken_count += 1
                 self.last_text = text
+            if cfg.get("_preview"):
+                self.preview_busy = ""
 
     def _qml_idle_warm(self):
         # one phrase at most every 6 s, starting 90 s after start, so the warm-up never
@@ -2019,7 +2587,9 @@ class QmlVoiceWorker(legacy.VoiceSpeechWorker):
         if self._qml_neural_warm_state != "READY" or not self._STREAM_ENABLED:
             return
         cfg = self.config_snapshot()
-        if self._clean_engine(cfg.get("engine")) not in ("AUTO", "SUPERTONIC"):
+        if self._clean_engine(cfg.get("engine")) not in ("AUTO", "KOKORO"):
+            return
+        if self._clean_engine(cfg.get("engine")) == "KOKORO" and _KOKORO.state() != "READY":
             return
         phrase = self._qml_warm_list.pop(0)
         try:
@@ -2039,7 +2609,7 @@ class QmlVoiceWorker(legacy.VoiceSpeechWorker):
         if not nxt or not isinstance(nxt, tuple) or len(nxt) != 2:
             return
         text, cfg = nxt
-        if self._clean_engine(cfg.get("engine")) not in ("AUTO", "SUPERTONIC"):
+        if self._clean_engine(cfg.get("engine")) not in ("AUTO", "KOKORO"):
             return
         cancel = cfg.get("_wizard_cancel")
         if cancel is not None and cancel.is_set():
@@ -2168,11 +2738,19 @@ class QmlVoiceWorker(legacy.VoiceSpeechWorker):
     def _speak_supertonic_stream(self, text, cfg, cancel, reveal_id):
         t_begin = time.monotonic()
         spans = self._speech_spans(text) or [(0, len(text))]
-        tts = self._load_supertonic()
-        voice, _style = self._qml_style(tts, cfg)
+        if self._clean_engine(cfg.get("engine")) == "KOKORO":
+            _KOKORO.load()      # raises before any audio if Kokoro can't run: the loop falls back
+            ename = "Kokoro"
+            voice = str(cfg.get("voice") or KOKORO_DEFAULT_VOICE).upper()
+            if voice not in KOKORO_VOICES:
+                voice = KOKORO_DEFAULT_VOICE
+        else:
+            ename = "Supertonic"
+            tts = self._load_supertonic()
+            voice, _style = self._qml_style(tts, cfg)
         p = self._qml_audio_params(cfg)
-        label = f"Supertonic {voice} / {p['pitch']} / {p['effect']} {p['strength']}%"
-        self.status = f"SYNTHESIZING • Supertonic {voice} • {p['pitch']} • {p['effect']} {p['strength']}%"
+        label = f"{ename} {voice} / {p['pitch']} / {p['effect']} {p['strength']}%"
+        self.status = f"SYNTHESIZING • {ename} {voice} • {p['pitch']} • {p['effect']} {p['strength']}%"
 
         audio_q = queue.Queue()
         result = {}
@@ -2180,9 +2758,9 @@ class QmlVoiceWorker(legacy.VoiceSpeechWorker):
 
         def on_first():
             first_audio["t"] = time.monotonic()
-            self.status = f"SPEAKING • Supertonic {voice}"
+            self.status = f"SPEAKING • {ename} {voice}"
             # Latency meter: report the ORIGINAL text so it matches the reply.
-            self._notify_speech_start(text, f"Supertonic {voice}")
+            self._notify_speech_start(text, f"{ename} {voice}")
 
         def on_piece(reveal_end):
             self._reveal_update(reveal_id, shown=reveal_end, state="PLAYING")
@@ -2242,8 +2820,45 @@ class QmlVoiceWorker(legacy.VoiceSpeechWorker):
                 flush=True,
             )
         self.last_backend = label
-        self.status = f"READY • Supertonic {voice} • {p['pitch']} • {p['effect']} {p['strength']}%"
+        self.status = f"READY • {ename} {voice} • {p['pitch']} • {p['effect']} {p['strength']}%"
         return None
+
+    def say_preview(self, text, engine, voice):
+        """v113: speak one line in another engine/voice with the pilot's own pitch, character
+        and volume, without changing the saved voice settings."""
+        if not self.running:
+            return False
+        # one preview at a time: a second one is refused until the first has finished
+        # (25 s safety in case a preview never reports back)
+        if self.preview_busy and time.monotonic() - self._preview_since < 25.0:
+            return False
+        cfg = self.config_snapshot()
+        cfg["engine"] = self._clean_engine(engine)
+        cfg["voice"] = str(voice or "")
+        cfg["_preview"] = True
+        self.preview_busy = str(voice or "").upper() or "VOICE"
+        self._preview_since = time.monotonic()
+        try:
+            self.queue.put_nowait((str(text)[:300], cfg))
+            return True
+        except Exception:
+            self.preview_busy = ""
+            return False
+
+    def warm_kokoro_async(self):
+        """Load Kokoro and speak one silent word in the background, so the first real
+        line after switching to KOKORO doesn't wait for the model to load."""
+        if _KOKORO.state() != "READY":
+            return False
+        def run():
+            try:
+                t0 = time.monotonic()
+                _KOKORO.synthesize("Ready.", KOKORO_DEFAULT_VOICE, 1.0)
+                print(f"[VOICE] Kokoro warm-up ready in {int((time.monotonic() - t0) * 1000)} ms", flush=True)
+            except Exception as exc:
+                print(f"[VOICE] Kokoro warm-up failed // {exc}", flush=True)
+        threading.Thread(target=run, name="EliteBridge-KokoroWarm", daemon=True).start()
+        return True
 
     def config_snapshot(self):
         cfg = super().config_snapshot()
@@ -2329,7 +2944,7 @@ class QmlVoiceWorker(legacy.VoiceSpeechWorker):
         rate = self._windows_rate_from_speed(cfg.get("speed"))
         voice = str(cfg.get("voice") or "System Default").strip()
         select_line = ""
-        if voice and voice not in ("System Default", *self.SUPER_VOICES):
+        if voice and voice not in ("System Default", *self.SUPER_VOICES) and voice.upper() not in KOKORO_VOICES:
             select_line = f"try {{ $voice.SelectVoice('{self._ps_single_quote(voice)}') }} catch {{ }}\n"
         script = f"""Add-Type -AssemblyName System.Speech
 $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
@@ -2419,7 +3034,7 @@ try {{ $voice.Dispose() }} catch {{ }}
             volume = int(round(self._clamp(cfg.get("volume"), 0, 100, 80)))
             rate = self._windows_rate_from_speed(cfg.get("speed"))
             voice = str(cfg.get("voice") or "System Default").strip()
-            if voice in self.SUPER_VOICES:
+            if voice in self.SUPER_VOICES or voice.upper() in KOKORO_VOICES:
                 voice = "System Default"
             desired = (volume, rate, voice)
             if (
@@ -2487,7 +3102,7 @@ BACKEND_VERSION = "0.12.95"
 # active .binds profile. Search/configuration/diagnostic commands remain usable
 # on a clean PC so Bridge never locks the user out of the interface.
 ELITE_CONTROL_COMMANDS = {
-    "dock", "launch", "clear", "mining_collector", "mining_plot_ring",
+    "dock", "launch", "clear", "colony_deliver", "mining_collector", "mining_plot_ring",
     "nav_plot", "nav_memory_plot",
     "combat_mode", "combat_enter", "combat_leave", "combat_threat",
     "combat_powerplant", "combat_best_target", "combat_egress",
@@ -2936,7 +3551,7 @@ class _ColonySiteScanner:
                 station = rest or "COLONISATION SHIP"
             addr = str(e.get("SystemAddress") or "")
             stype = str(e.get("StationType") or "")
-            if "construction" not in stype.lower() and "colonisationship" not in str(e.get("StationName") or "").lower():
+            if "construction" not in stype.lower() and "colonisationship" not in str(e.get("StationName") or "").lower().replace(" ", ""):
                 self.seen_names[addr + "|" + self._key(station)] = ts
             self.dock[mid] = {"address": addr, "station": station, "system": str(e.get("StarSystem") or "-"),
                               "type": str(e.get("StationType") or "")}
@@ -3920,17 +4535,12 @@ def _elite_in_session(status):
     return any(k in status for k in _SESSION_STATUS_KEYS)
 
 
-def _elite_process_running():
+def _elite_process_probe():
     """Return True/False on Windows, None when process probing is unavailable.
 
     Elite leaves Journal/Status files behind after exit, so file presence alone cannot
     represent a live game connection. Cache tasklist briefly to keep snapshot polling cheap.
     """
-    if os.name != "nt":
-        return None
-    now = time.monotonic()
-    if now - float(_ELITE_PROCESS_CACHE.get("checked", 0.0) or 0.0) < 1.25:
-        return _ELITE_PROCESS_CACHE.get("running")
     running = False
     try:
         proc = subprocess.run(
@@ -3956,9 +4566,266 @@ def _elite_process_running():
         _ELITE_PROCESS_CACHE["seen"] = True
     elif running is False:
         _ELITE_PROCESS_CACHE["seen"] = False
-    _ELITE_PROCESS_CACHE["checked"] = now
+    _ELITE_PROCESS_CACHE["checked"] = time.monotonic()
     _ELITE_PROCESS_CACHE["running"] = running
     return running
+
+
+def _haptics_level_now():
+    try:
+        import haptics as _haptics
+        return _haptics.get_level()
+    except Exception:
+        return "OFF"
+
+
+# ---------------------------------------------------------------------------------------------
+# v155: KEY WATCH for the vest. Elite writes nothing when you press boost yourself, so the Bridge
+# watches your own Elite key (keyboard, mouse or HOTAS button, read from your active .binds) and
+# opens the ACTION sound window, so the boost roar drives the vest. Only while flying your ship
+# (not SRV, fighter or on foot), only when the vest is ON and GAME SOUND is ACTION.
+# Add a key: one line in _QML_WATCH_KEYS (Elite action name, short name, seconds to listen).
+# ---------------------------------------------------------------------------------------------
+_QML_WATCH_KEYS = [       # (Elite action, short name, seconds, where: ship / srv, kick on press: None / fsd / sco)
+    ("UseBoostJuice", "boost", 8.0, "ship", "boost"),       # v165: corner circle; in supercruise the overcharge start
+    ("HyperSuperCombination", "FSD", 8.0, "ship", "fsd"),   # v158: your FSD key (combined, supercruise, hyperspace)
+    ("Supercruise", "supercruise", 8.0, "ship", "fsd"),
+    ("Hyperspace", "hyperspace", 8.0, "ship", "fsd"),
+    ("VerticalThrustersButton", "SRV vertical thrusters", 5.0, "srv", None),   # v156/157: Elite's SRV controls are separate
+]
+_QML_MOUSE_VK = {"Mouse_1": 0x01, "Mouse_2": 0x02, "Mouse_3": 0x04, "Mouse_4": 0x05, "Mouse_5": 0x06}
+_qml_watch = {"started": False, "keys": [], "joy": [], "loaded_at": 0.0, "down": set(), "last_log": {}}
+
+
+def _qml_watch_load(app):
+    """Read each watched action's keyboard / mouse / joystick slots from the active .binds."""
+    keys, joy = [], []
+    root = getattr(getattr(app, "bindings", None), "root", None)
+    sender = getattr(app, "key_sender", None)
+    for action, name, secs, where, kick in _QML_WATCH_KEYS:
+        elem = root.find(action) if root is not None else None
+        if elem is None:
+            continue
+        for slot in ("Primary", "Secondary"):
+            node = elem.find(slot)
+            if node is None:
+                continue
+            dev = str(node.attrib.get("Device", "") or "")
+            key = str(node.attrib.get("Key", "") or "")
+            if not key or dev in ("", "{NoDevice}"):
+                continue
+            mods = []
+            for m in node.findall("Modifier"):
+                if m.attrib.get("Device") == "Keyboard" and m.attrib.get("Key"):
+                    mods.append(m.attrib["Key"])
+            if dev in ("Keyboard", "Mouse"):
+                try:
+                    vk = _QML_MOUSE_VK.get(key) if dev == "Mouse" else sender.vk_for(key)
+                    mvks = [sender.vk_for(m) for m in mods]
+                except Exception:
+                    continue
+                if vk:
+                    keys.append({"id": f"{name}:{slot}", "name": name, "secs": secs, "where": where, "kick": kick, "vk": vk, "mods": mvks})
+            else:
+                joy.append({"id": f"{name}:{slot}", "name": name, "secs": secs, "where": where, "kick": kick, "dev": dev.upper(), "key": key})
+    _qml_watch["keys"], _qml_watch["joy"] = keys, joy
+    _qml_watch["loaded_at"] = time.monotonic()
+
+
+def _qml_watch_in_ship(app, where="ship"):
+    try:
+        st = app.state_data
+        if where == "srv":
+            return bool(st.flag("In SRV"))
+        return bool(st.flag("In Main Ship")) and not st.flag("In SRV") and not st.flag("In Fighter")
+    except Exception:
+        return False
+
+
+def _qml_watch_hit(app, item):
+    if item["id"] in _qml_watch["down"]:
+        return
+    _qml_watch["down"].add(item["id"])
+    if not _qml_watch_in_ship(app, item.get("where", "ship")):
+        return
+    try:
+        import haptics as _haptics
+        _haptics.sound_open(float(item["secs"]))
+        _qml_watch_kick(app, item.get("kind") or item.get("kick"), _haptics)
+    except Exception:
+        return
+    now = time.monotonic()
+    if now - _qml_watch["last_log"].get(item["name"], -1e9) > 30.0:
+        _qml_watch["last_log"][item["name"]] = now
+        try:
+            app._native_command_log(f"HAPTICS key watch | your {item['name']} key | listening {item['secs']:.0f}s")
+        except Exception:
+            pass
+
+
+def _qml_watch_kick(app, kick, _haptics):
+    """v163: a quick buzz right on the press, so the start doesn't feel missed while the sound builds."""
+    if kick == "fsd":
+        _haptics.play("fsd_kick")
+    elif kick in ("sco", "boost"):
+        st = getattr(app, "state_data", None)
+        if st is not None and int(getattr(st, "flags_value", 0) or 0) & legacy.FLAGS.get("Supercruise", 1 << 4):
+            st._qml_vest_sco_t = time.monotonic()            # same as a Bridge overcharge (v148)
+            _haptics.play("sco_start")
+        elif kick == "boost":
+            _haptics.play("boost")                           # v165: same corner circle as a Bridge boost
+
+
+def _qml_watch_wanted():
+    try:
+        import haptics as _haptics
+        return _haptics.get_enabled() and _haptics.get_sound_mode() == "ACTION"
+    except Exception:
+        return False
+
+
+def _qml_watch_joy(app, cm):
+    """Runs inside the controller listener's own poll (same thread as pygame)."""
+    if not _qml_watch["joy"] or not _qml_watch_wanted():
+        return
+    try:
+        devices = list(cm._devices)
+    except Exception:
+        return
+    for item in _qml_watch["joy"]:
+        pressed = False
+        for d in devices:
+            try:
+                if (legacy.BindingsManager.elite_device_id_from_sdl_guid(d.get("guid")) or "") != item["dev"]:
+                    continue
+                joy, key = d.get("joy"), item["key"]
+                m = re.match(r"Joy_(\d+)$", key)
+                if m:
+                    n = int(m.group(1)) - 1
+                    pressed = 0 <= n < joy.get_numbuttons() and bool(joy.get_button(n))
+                else:
+                    m = re.match(r"Joy_POV(\d+)(Up|Down|Left|Right)$", key)
+                    if m and int(m.group(1)) - 1 < joy.get_numhats():
+                        x, y = joy.get_hat(int(m.group(1)) - 1)
+                        pressed = {"Up": y > 0, "Down": y < 0, "Left": x < 0, "Right": x > 0}[m.group(2)]
+            except Exception:
+                pressed = False
+            if pressed:
+                break
+        if pressed:
+            _qml_watch_hit(app, item)
+        else:
+            _qml_watch["down"].discard(item["id"])
+
+
+def _qml_watch_loop(app):
+    try:
+        user32 = ctypes.windll.user32
+    except Exception:
+        return
+    while True:
+        try:
+            if not _qml_watch_wanted():
+                time.sleep(0.5)
+                continue
+            if time.monotonic() - _qml_watch["loaded_at"] > 10.0:
+                _qml_watch_load(app)                       # picks up changed Elite keys
+            for item in _qml_watch["keys"]:
+                down = bool(user32.GetAsyncKeyState(item["vk"]) & 0x8000) and all(user32.GetAsyncKeyState(m) & 0x8000 for m in item["mods"])
+                if down:
+                    _qml_watch_hit(app, item)
+                else:
+                    _qml_watch["down"].discard(item["id"])
+            time.sleep(0.03)
+        except Exception:
+            time.sleep(1.0)
+
+
+def _qml_watch_start(app):
+    if _qml_watch["started"] or sys.platform != "win32":
+        return
+    _qml_watch["started"] = True
+    threading.Thread(target=_qml_watch_loop, args=(app,), name="VestKeyWatch", daemon=True).start()
+    cm = getattr(app, "controller_manager", None)
+    if cm is not None and not getattr(cm, "_qml_watch_wrapped", False):
+        orig = cm._poll_inputs
+
+        def _poll_and_watch(orig=orig, cm=cm):
+            orig()
+            try:
+                _qml_watch_joy(app, cm)
+            except Exception:
+                pass
+        cm._poll_inputs = _poll_and_watch
+        cm._qml_watch_wrapped = True
+
+
+def _haptics_enabled_now():
+    try:
+        import haptics as _haptics
+        return bool(_haptics.get_enabled())
+    except Exception:
+        return False
+
+
+def _haptics_player_now():
+    try:
+        import haptics as _haptics
+        return _haptics.player_status()
+    except Exception:
+        return {"state": "UNKNOWN", "devices": []}
+
+
+def _haptics_strength_now():
+    try:
+        import haptics as _haptics
+        return int(_haptics.get_strength())
+    except Exception:
+        return 100
+
+
+def _haptics_sens_now():
+    try:
+        import haptics as _haptics
+        return int(_haptics.get_sensitivity())
+    except Exception:
+        return 3
+
+
+def _haptics_sound_now():
+    try:
+        import haptics as _haptics
+        m = _haptics.get_sound_mode()
+        if m != "OFF" and _haptics.get_enabled():
+            _haptics._start_listener()           # start listening after a restart if it was left on
+        return m
+    except Exception:
+        return "OFF"
+
+
+def _elite_process_loop():
+    while True:
+        try:
+            _elite_process_probe()
+        except Exception:
+            pass
+        time.sleep(1.25)
+
+
+def _elite_process_running():
+    """Return True/False on Windows, None when not known (yet) or probing is unavailable.
+
+    v137 (Cearlan's support files, 2026-12-14): tasklist took about 3.3 s (up to 20 s) on his PC and
+    ran on the main loop every 1.25 s, so the loop sat waiting most of the time (196 MAIN LOOP SLOW,
+    Status.json reads up to 9.9 s apart). tasklist now runs on its own background thread; this only
+    reads the last answer and never waits.
+    """
+    if os.name != "nt":
+        return None
+    if not _ELITE_PROCESS_CACHE.get("thread"):
+        _ELITE_PROCESS_CACHE["thread"] = True
+        threading.Thread(target=_elite_process_loop, name="EliteProcessProbe", daemon=True).start()
+    return _ELITE_PROCESS_CACHE.get("running")
 
 
 # 2.0.9: every change of the ELITE DATA state goes in commands.log with what the Bridge
@@ -4066,8 +4933,10 @@ def score_exploring_hint(scans, tons, kills):
     return scans * 0.5 > max(tons, kills * 3.0)
 
 
-def _debrief_session(events):
-    """Turn one session's journal events into numbers, tips and a short spoken summary."""
+def _debrief_session(events, end_balance=None):
+    """Turn one session's journal events into numbers, tips and a short spoken summary.
+    v175: end_balance (from Status.json, or the next session's LoadGame) catches money Elite pays without a
+    journal line, like construction site deliveries, and gives NET PER HOUR."""
     ep = _ColonySiteScanner._epoch
     ts = [ep(e.get("timestamp")) for e in events if e.get("timestamp")]
     ts = [t for t in ts if t > 0]
@@ -4078,6 +4947,8 @@ def _debrief_session(events):
     credits_start = None
     earned = {"mining": 0, "trade": 0, "bounties": 0, "missions": 0, "exploration": 0, "other": 0}
     spent = 0
+    gross_sales = 0                  # v175: every MarketSell's full amount (trade counts profit only)
+    colony_loads = colony_tons = 0
     jumps, ly, systems = 0, 0.0, set()
     refined = {}
     sold = {}                       # commodity -> (tons, credits, profit)
@@ -4170,6 +5041,7 @@ def _debrief_session(events):
                 profit = total - int(e.get("AvgPricePaid") or 0) * count
             except Exception:
                 count = total = profit = 0
+            gross_sales += total
             t0, c0, p0 = sold.get(name, (0, 0, 0))
             sold[name] = (t0 + count, c0 + total, p0 + profit)
         elif ev == "MarketBuy":
@@ -4208,6 +5080,23 @@ def _debrief_session(events):
                 earned["missions"] += int(e.get("Reward") or 0)
             except Exception:
                 pass
+        elif ev == "ColonisationContribution":                    # v175: paid, but no amount in the journal
+            colony_loads += 1
+            for c in e.get("Contributions") or []:
+                try:
+                    colony_tons += int(c.get("Amount") or 0)
+                except Exception:
+                    pass
+        elif ev in ("SearchAndRescue", "CommunityGoalReward"):     # v161: more money coming in
+            try:
+                earned["missions"] += int(e.get("Reward") or 0)
+            except Exception:
+                pass
+        elif ev == "SellMicroResources":
+            try:
+                earned["trade"] += int(e.get("TotalPrice") or e.get("Price") or 0)
+            except Exception:
+                pass
         elif ev in ("MissionFailed", "MissionAbandoned"):
             missions_failed += 1
         elif ev in ("MultiSellExplorationData", "SellExplorationData"):
@@ -4243,17 +5132,33 @@ def _debrief_session(events):
         else:
             earned["trade"] += max(0, profit)
             trades += 1
+    # v175: money that came in with no journal line (construction site payments, mainly): the balance change
+    # plus everything the journal says was spent, minus everything the journal says came in.
+    net = None
+    if end_balance is not None and credits_start is not None:
+        net = int(end_balance) - int(credits_start)
+        # bounty awards are vouchers until cashed in: count the cash (cashed_in), not the awards
+        logged_in = gross_sales + (earned["bounties"] - bounties) + earned["missions"] + earned["exploration"] + cashed_in
+        unlogged = net + spent - logged_in
+        if unlogged > 50000:
+            if colony_loads:
+                earned["colony"] = unlogged
+            else:
+                earned["other"] += unlogged
     total_earned = sum(earned.values())
     tons = sum(refined.values())
     dur = end - start
-    lines = [{"label": "TIME PLAYED", "value": _debrief_duration(dur).upper()}]
+    lines = []
+    if dur > 600:                                     # v161: money per hour first, whatever you were doing
+        lines.append({"label": "EARNED PER HOUR", "value": _debrief_short(total_earned * 3600 / dur) + " CR"})
+        if net is not None:                           # v175: what your balance actually did
+            lines.append({"label": "NET PER HOUR", "value": ("-" if net < 0 else "") + _debrief_short(abs(net) * 3600 / dur) + " CR"})
+    lines.append({"label": "TIME PLAYED", "value": _debrief_duration(dur).upper()})
     if credits_start is not None:
         lines.append({"label": "CREDITS AT START", "value": _debrief_short(credits_start) + " CR"})
     lines.append({"label": "EARNED", "value": _debrief_short(total_earned) + " CR"})
     if spent:
         lines.append({"label": "SPENT", "value": _debrief_short(spent) + " CR"})
-    if dur > 600 and total_earned > 0:
-        lines.append({"label": "PER HOUR", "value": _debrief_short(total_earned * 3600 / dur) + " CR"})
     if jumps:
         lines.append({"label": "JUMPS", "value": f"{jumps} // {ly:,.0f} LY // {len(systems)} SYSTEMS"})
     if tons:
@@ -4263,6 +5168,12 @@ def _debrief_session(events):
         lines.append({"label": "MINING SALES", "value": _debrief_short(earned["mining"]) + " CR"})
     if earned["trade"]:
         lines.append({"label": "TRADE PROFIT", "value": _debrief_short(earned["trade"]) + " CR"})
+    if earned.get("colony"):
+        lines.append({"label": "COLONY DELIVERIES", "value": f"{colony_loads} LOAD{'S' if colony_loads != 1 else ''} // {colony_tons:,} T // {_debrief_short(earned['colony'])} CR"})
+    elif colony_loads:
+        lines.append({"label": "COLONY DELIVERIES", "value": f"{colony_loads} LOAD{'S' if colony_loads != 1 else ''} // {colony_tons:,} T"})
+    if colony_tons and dur > 600:                     # v176:  "tons hauled on Debrief"
+        lines.append({"label": "HAULED PER HOUR", "value": f"{int(round(colony_tons * 3600 / dur)):,} T // {colony_loads * 3600 / dur:.1f} LOADS"})
     if kills or earned["bounties"]:
         lines.append({"label": "COMBAT", "value": f"{kills} KILLS // {_debrief_short(earned['bounties'])} CR"})
     if cashed_in:
@@ -4615,6 +5526,7 @@ def build_live_snapshot(app: legacy.BridgeApp) -> dict[str, Any]:
     # telemetry may produce those values.
     elite_live = elite_telemetry_state == "CONNECTED"
     app._qml_elite_state = elite_telemetry_state      # setup wizard narration (CONNECT TO ELITE)
+    _qml_watch_start(app)                             # v155: vest key watch (idle unless vest ON + ACTION)
     if not elite_live:
         game_state = {"OFFLINE": "ELITE OFFLINE", "MENU": "MAIN MENU"}.get(elite_telemetry_state, "WAITING FOR ELITE")
         fsd_state = "UNKNOWN"
@@ -4851,10 +5763,23 @@ def build_live_snapshot(app: legacy.BridgeApp) -> dict[str, Any]:
     try:
         if voice_engine_mode in ("AUTO", "SUPERTONIC"):
             voice_name_options = list(legacy.VoiceSpeechWorker.SUPER_VOICES)
+        elif voice_engine_mode == "KOKORO":
+            voice_name_options = list(KOKORO_VOICES)
         else:
             voice_name_options = list(app.voice_engine.windows_voice_names()) or ["System Default"]
     except Exception:
         voice_name_options = list(legacy.VoiceSpeechWorker.SUPER_VOICES)
+    try:
+        voice_kokoro_state = _KOKORO.state()
+        voice_kokoro_status = _KOKORO.status_text()
+        voice_kokoro_progress = int(_KOKORO.progress) if _KOKORO.downloading else (0 if _KOKORO.installing else -1)   # v182
+        voice_engine_note = str(getattr(app.voice_engine, "engine_note", "") or "")
+        voice_kokoro_mb = [int(_KOKORO.done_bytes / 1_000_000), round(_KOKORO.TOTAL_BYTES / 1e6), _KOKORO.seconds_left()]
+        voice_kokoro_error = str(_KOKORO.error or "")[:160]
+        voice_preview_busy = str(getattr(app.voice_engine, "preview_busy", "") or "")
+    except Exception:
+        voice_kokoro_state, voice_kokoro_status, voice_kokoro_progress, voice_engine_note = "NO PACKAGE", "", -1, ""
+        voice_kokoro_mb, voice_kokoro_error, voice_preview_busy = [0, 354, -1], "", ""
     voice_pitch_options = list(legacy.VoiceSpeechWorker.PITCH_PRESETS)
     voice_effect_options = list(legacy.VoiceSpeechWorker.EFFECT_PRESETS)
     voice_level = _valid_text(getattr(app.voice_level_var, "get", lambda: "MED")(), "MED").upper()
@@ -5875,6 +6800,12 @@ def build_live_snapshot(app: legacy.BridgeApp) -> dict[str, Any]:
         "fsdState": fsd_state,
         "gearState": ("DOWN" if s.flag("Landing Gear") else "UP") if elite_live else "UNKNOWN",
         "hardpointsState": ("DEPLOYED" if s.flag("Hardpoints") else "RETRACTED") if elite_live else "UNKNOWN",
+        "hapticsLevel": _haptics_level_now(),
+        "hapticsSound": _haptics_sound_now(),
+        "hapticsSens": _haptics_sens_now(),
+        "hapticsEnabled": _haptics_enabled_now(),
+        "hapticsStrength": _haptics_strength_now(),
+        "hapticsPlayer": _haptics_player_now(),
         "systemRows": system_rows,
         "eliteTelemetryState": elite_telemetry_state,
         "eliteControlsReady": bool(live_elite_bindings),
@@ -5958,6 +6889,13 @@ def build_live_snapshot(app: legacy.BridgeApp) -> dict[str, Any]:
         "voiceInputDevice": voice_input_device,
         "voiceOutputDevice": audio_output_device,
         "voiceEngineMode": voice_engine_mode,
+        "voiceKokoroState": voice_kokoro_state,
+        "voiceKokoroStatus": voice_kokoro_status,
+        "voiceKokoroProgress": voice_kokoro_progress,
+        "voiceEngineNote": voice_engine_note,
+        "voiceKokoroMb": voice_kokoro_mb,
+        "voiceKokoroError": voice_kokoro_error,
+        "voicePreviewBusy": voice_preview_busy,
         "voiceName": voice_name,
         "voiceNameOptions": voice_name_options,
         "voicePitch": voice_pitch,
@@ -6298,6 +7236,61 @@ def _qml_win_clipboard_set(text, deadline):
 
 class HeadlessBridgeApp(legacy.BridgeApp):
     """Run .95 unchanged as the engine while suppressing its legacy windows."""
+
+    # v146 : when the Bridge plotted the route from Colony or Trade it knows the station and
+    # why, so "Route plotted to X." gets one more sentence naming it. Five ways of saying it, in turn.
+    _QML_STOP_LINES = {
+        "buy": ("Look for {st}.", "Heading for {st} to buy {item}.", "Your stop is {st}, for the {item}.",
+                "Make for {st}. That's where the {item} is.", "{st} is the station you want."),
+        "sell": ("Look for {st}.", "Heading for {st} to sell the {item}.", "Your buyer is {st}.",
+                 "Make for {st} to sell.", "{st} is where the {item} sells."),
+        "deliver": ("Look for {st}.", "Delivering to {st}.", "Your drop is {st}.",
+                    "Head for {st} to unload.", "{st} is the build site."),
+    }
+
+    @staticmethod
+    def _qml_spoken_station(name):
+        n = str(name or "").strip()
+        for pre in ("Orbital Construction Site:", "Planetary Construction Site:", "Construction Site:"):
+            if n.lower().startswith(pre.lower()):
+                n = n[len(pre):].strip()
+        return n
+
+    def _trade_loop_route(self, system, label):
+        """v176: Trade page BUY / SELL plots (and the trade loop's own legs) name the station too, like Colony."""
+        try:
+            lab = str(label or "").upper()
+            leg = "sell" if "SELL" in lab else ("buy" if "BUY" in lab else "")
+            if leg and str(system or "").strip():
+                var = self.trade_loop_sell_station_var if leg == "sell" else self.trade_loop_buy_station_var
+                st = str(var.get() or "").strip()
+                item = str(self.trade_loop_commodity_var.get() or "").strip()
+                if st:
+                    self._qml_plot_ctx = {"system": str(system).strip(), "station": st, "purpose": f"{leg}:{item}", "t": time.monotonic()}
+        except Exception:
+            pass
+        return super()._trade_loop_route(system, label)
+
+    def _travel_set_announcement(self, kind, text, *args, **kwargs):
+        try:
+            ctx = self.__dict__.get("_qml_plot_ctx")
+            if kind == "ROUTE READY" and ctx and time.monotonic() - float(ctx.get("t", 0)) < 300:
+                dest = str(getattr(self, "travel_route_destination", "") or "")
+                if dest.strip().casefold() == str(ctx.get("system", "")).strip().casefold():
+                    purpose = str(ctx.get("purpose") or "")
+                    kind_p, _, item = purpose.partition(":")
+                    lines = self._QML_STOP_LINES.get(kind_p) or self._QML_STOP_LINES["deliver"]
+                    if kind_p in ("buy", "sell") and not item.strip():
+                        lines = tuple(l for l in lines if "{item}" not in l)
+                    i = int(self.__dict__.get("_qml_stop_line_i", 0) or 0)
+                    self._qml_stop_line_i = i + 1
+                    extra = lines[i % len(lines)].format(st=self._qml_spoken_station(ctx.get("station")), item=item.strip())
+                    marker = f"Route plotted to {dest}."
+                    text = text.replace(marker, marker + " " + extra, 1) if marker in text else text.rstrip() + " " + extra
+                    self._qml_plot_ctx = None          # once per plot
+        except Exception:
+            pass
+        return super()._travel_set_announcement(kind, text, *args, **kwargs)
 
     def _refresh_audio_devices(self, save=True):
         """One row per device with its full name (DirectSound). Falls back to the engine's scan."""
@@ -6694,7 +7687,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
             page_index = int(getattr(self, "_qml_ui_context_page", 0) or 0)
         except Exception:
             page_index = 0
-        page_index = max(0, min(17, page_index))
+        page_index = max(0, min(18, page_index))
         workspace = str(getattr(self, "_qml_ui_context_workspace", "") or "").strip()
         snapshot["bridge_ui"] = {
             "page_index": page_index,
@@ -6902,6 +7895,12 @@ class HeadlessBridgeApp(legacy.BridgeApp):
     # Contextual page help + AI UI director. QML remains the visible UI, while
     # this adapter owns narration sequencing and one-shot navigation hints.
     _PAGE_HELP = {
+        # 18: SETUP > DEVICES (v171): bHaptics TactSuit now, more devices later
+        18: [
+            ("TACTSUIT", "This is Devices. The bHaptics TactSuit is a vest full of vibration motors, so you feel the game. Turn it on here, then pick how often it buzzes, how hard, and whether Elite's sound drives it."),
+            ("PLAYER", "The vest talks to the Bridge through the free bHaptics Player app. This side shows whether the Player is running and what it has connected. Vests are tested; sleeves, cuffs, visor and gloves should work but haven't been tested yet."),
+            ("ACTIONS", "Vest On turns it on or off. Test Vest buzzes the front, the back and the sides, so you know it's working."),
+        ],
         # 17: SETUP > ANY SCREEN (v102, its own Setup tab)
         17: [
             ("ANY SCREEN", "This is Any Screen. It puts the Bridge's command deck in a web browser on a tablet, laptop or phone on your home network. Turn it on, then on the other device open the address shown and type the six-digit code, or scan the QR code. A code works once."),
@@ -7061,7 +8060,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
 
     def _page_help_start(self, page, start_step=0, end_step=None):
         try:
-            page = max(0, min(17, int(page)))
+            page = max(0, min(18, int(page)))
         except Exception:
             page = 0
         rows = self._PAGE_HELP.get(page) or []
@@ -7236,7 +8235,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
     def _qml_set_ui_hint(self, page, workspace=""):
         """Publish one navigation hint. QML consumes each serial only once."""
         try:
-            page = max(0, min(17, int(page)))
+            page = max(0, min(18, int(page)))
         except Exception:
             return
         self._qml_ui_hint_serial = int(getattr(self, "_qml_ui_hint_serial", 0) or 0) + 1
@@ -8019,6 +9018,15 @@ class HeadlessBridgeApp(legacy.BridgeApp):
             return False
 
         spoken_text = str(text or "")
+        # v108 (the developer 2026-12-12: the countdown was "one off ... not a good look"): on TALKATIVE
+        # the TRAVEL arrival line ("We're in 39 Tauri. Scoopable star. 2 jumps left.") already
+        # covers each arrival, so the .95 announcer's "Jump complete. ..." and plain "Arrived in X."
+        # stay on screen and in the log but aren't spoken too. An ARRIVED line with more in it
+        # (trade loop: "Proceed to ... for the SELL leg.") is still spoken.
+        kind_up0 = str(kind or "").upper()
+        if kind_up0 in ("EN ROUTE", "ARRIVED") and self._voice_level_value() >= legacy.VOICE_LEVELS.get("HIGH", 3):
+            if kind_up0 == "EN ROUTE" or re.fullmatch(r"Arrived in [^.]*\.", spoken_text.strip()):
+                return False
         if str(kind or "").upper() == "POWERPLAY":
             match = re.search(r"merits awarded:\s*([0-9,]+)", spoken_text, flags=re.IGNORECASE)
             if match:
@@ -8173,6 +9181,10 @@ class HeadlessBridgeApp(legacy.BridgeApp):
 
     def consider_voice_event(self, e):
         try:
+            self._qml_note_station_event(e)      # v114: DELIVER needs the docked station type and the delivery event
+        except Exception:
+            pass
+        try:
             self._qml_threat_voice(e)
         except Exception:
             pass
@@ -8185,6 +9197,27 @@ class HeadlessBridgeApp(legacy.BridgeApp):
         except Exception:
             pass
         return super().consider_voice_event(e)
+
+    # ---- v108: the .95 travel announcer's jump count ----------------------------------------------
+    # Elite writes the next leg's FSDTarget (with the lower RemainingJumpsInRoute) during the jump
+    # countdown, before the FSDJump. The .95 announcer copies that count, then takes one more off on
+    # arrival, so from the second jump on it was one low ("Jump complete. 1 jump remaining." at
+    # 39 Tauri with 2 to go). Count from Elite's live target instead: if the target already moved on
+    # to the next leg, its count is the jumps left; if it is still this system, one fewer.
+    def _travel_arrival_announcement(self, system):
+        try:
+            s = self.state_data
+            here = str(system or "").strip().casefold()
+            dest = str(self.travel_route_destination or "-")
+            rem = getattr(s, "nav_target_remaining_jumps", None)
+            target = str(getattr(s, "nav_target_system", "") or "").strip().casefold()
+            if here and dest != "-" and not self._same_system_name(system, dest) and isinstance(rem, int) and rem > 0:
+                left = rem - 1 if target == here else rem
+                # the .95 code takes one off an intermediate hop's count, so hand it left + 1
+                self.travel_route_jumps = max(0, left) + 1
+        except Exception:
+            pass
+        return super()._travel_arrival_announcement(system)
 
     # ---- travel announcer + scans (2026-10-28), TALKATIVE only, facts from the journal ----------
     _SCOOP_CLASSES = set("OBAFGKM")
@@ -8233,7 +9266,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
                                                                "Stop and search done. We're clear."]),
                             kind="SCAN", key="stop-search-clear", cooldown=60)
 
-    # ---- 2.1 (Lab v106): Dock key without the boost (Dec 12 testing: "i like that, but i can see
+    # ---- 2.1 (Lab v106): Dock key without the boost (Dec 12: "i like that, but i can see
     # where it can cause other people issues if they like to fly in themselves"). Setup > Automation >
     # DOCK KEY BOOSTS IN. On (default) = .95 as before: boost, coast, throttle 0, request, up to 3
     # boosts on a Distance denial. Off = request docking only: no boost, throttle left alone, and a
@@ -8269,7 +9302,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
         raise RuntimeError(f"unexpected docking response: {result}.")
 
     # ---- 2.1 (Lab v106): Law and Disorder stop and search (game 4.5, Dec 2026) -------------------
-    # From Dec 12 test journals: a police cargo scan is a "Scanned" (ScanType Cargo) event, and
+    # From the developer's Dec 12 journals: a police cargo scan is a "Scanned" (ScanType Cargo) event, and
     # when it passes the police send "$Police_ThankYouPassedStopAndSearchNN" in the same second. A
     # cargo or crime scan with stolen goods aboard (Cargo.json "Stolen") is now a warning on every
     # voice level, and a passed scan says we're clear (NORMAL and up). Both go in the event log as
@@ -8292,7 +9325,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
             pass
 
     # ---- 2.1 (Lab v106): colony trips-left callouts ---------------------------------------------
-    # Dec 12 testing: "does the bridge ever call out ... how many trips left in colony". The Colony
+    #  Dec 12: "does the bridge ever call out ... how many trips left in colony". The Colony
     # page already shows ~N TRIPS LEFT (engine pace: remaining tons / average of the last 6
     # deliveries). After a delivery the voice now says it too. Elite sends ColonisationConstructionDepot
     # about a second after ColonisationContribution, so the callout waits 5 s for the new totals, and
@@ -8300,7 +9333,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
     # runs, the halfway mark and "all done" are NORMAL and up. Facts only: no count until the engine
     # has a confirmed delivery to set the pace.
     _QML_COLONY_SAY_DELAY_MS = 5000
-    # (same day, after the first one) "it just says 190 left, when that didn't really help":
+    # (same day, the developer after the first one) "it just says 190 left, when that didn't really help":
     # the callout now leads with the item just delivered (loads left of it, or the tons when the last
     # load is smaller than the hold), then the whole site. Docking at a WHERE TO BUY station when the
     # last load isn't a full hold says how much to buy, so the hold isn't filled with tons the site
@@ -8409,7 +9442,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
                             kind="COLONY", key=key, cooldown=0)
             return
         level = "HIGH"
-        # the item just delivered first. (Dec 12 testing: 824 t Ceramic Composites + an 86 t CMM top-up
+        # the item just delivered first. (Dec 12: 824 t Ceramic Composites + an 86 t CMM top-up
         # was called "44 more loads of CMM": the main item is the one with the most tons this stop, and
         # any item that's now finished is named.)
         item_text = ""
@@ -8487,7 +9520,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
         self._voice_say(level, text, kind="COLONY", key=key, cooldown=0)
         self._qml_colony_pace_say(mid, pace, n if known else None)
 
-    # (Dec 12 testing: "tell the commander what pace they currently have. like your averaging 2.3
+    # (Dec 12: "tell the commander what pace they currently have. like your averaging 2.3
     # runs an hr, about 35 hrs left") TALKATIVE only, its own line after the delivery callout, every
     # 5th delivery or once an hour. Loop time is the engine's (last 6 deliveries, gaps under 2 min or
     # over 4 h left out); hours left = the same loads count as the LOADS line x the average loop.
@@ -8681,6 +9714,16 @@ class HeadlessBridgeApp(legacy.BridgeApp):
         if self._voice_attention_for_kind(self.voice_last_kind):
             if self._sfx_play("attention", cooldown=1.5):
                 hold_until = time.monotonic() + 0.33
+                try:                                  # v143: light chest tap with the voice beep (HIGH)
+                    import haptics as _haptics
+                    _haptics.play("voice_beep")
+                except Exception:
+                    pass
+        try:                                          # v150: her voice never drives the vest
+            import haptics as _haptics
+            _haptics.sound_pause(1.2 + 0.075 * len(text))
+        except Exception:
+            pass
         try:
             return bool(self.voice_engine.say(text, speed_scale=pace, hold_until=hold_until, kind=self.voice_last_kind))
         except TypeError:
@@ -8734,6 +9777,18 @@ class HeadlessBridgeApp(legacy.BridgeApp):
             line = _vary_fmt("pickup-many", ["{noun} collected: {listed}.", "Picked up {listed}.",
                                              "{listed}, all aboard.", "Collected {listed}."], noun=noun, listed=listed)
         self._qml_voice_say(batch.get("level") or "HIGH", line, kind="PICKUP", key=f"pickup:{time.monotonic()}", cooldown=0)
+
+    def _voice_apply_settings(self, save=True):
+        engine = str(self.voice_engine_mode_var.get() or "AUTO").upper()
+        if engine != "KOKORO":
+            return super()._voice_apply_settings(save=save)
+        self.voice_engine_mode_var.set("AUTO")
+        try:
+            result = super()._voice_apply_settings(save=save)
+        finally:
+            self.voice_engine_mode_var.set("KOKORO")
+        self.voice_engine.configure(engine="KOKORO", voice=self.voice_name_var.get())
+        return result
 
     def _voice_engine_speech_started(self, text_value, backend, started_mono):
         # The voice worker caps one utterance at 900 characters, so a very long
@@ -8833,7 +9888,56 @@ class HeadlessBridgeApp(legacy.BridgeApp):
         return detail, _QmlHttpError(getattr(exc, "url", ""), exc.code, getattr(exc, "msg", ""), getattr(exc, "hdrs", None),
                                      _io.BytesIO(detail.encode("utf-8")))
 
+    # v119 (Dec 13: an accidental PTT press "and the ai voice started naming off all commands i
+    # could say for a long time"). A near-silent recording came back as the v111 spelling hint itself, so
+    # the AI explained every command. Near-silent clips are not sent; a transcript that is just the hint
+    # read back is dropped. Either way the result is empty: "no speech recognized", no AI call.
+    _QML_PTT_MIN_SECONDS = 0.35
+    _QML_PTT_MIN_RMS = 120                   # 16-bit PCM; normal speech is in the thousands
+
+    @staticmethod
+    def _qml_wav_level(path):
+        """(seconds, rms, peak) of a 16-bit PCM wav; (0, 0, 0) if it can't be read."""
+        try:
+            import wave, array, math
+            with wave.open(str(path), "rb") as wf:
+                rate = max(1, int(wf.getframerate() or 1))
+                n = int(wf.getnframes() or 0)
+                width = int(wf.getsampwidth() or 2)
+                raw = wf.readframes(n)
+            secs = float(n) / float(rate)
+            if width != 2 or not raw:
+                return secs, 99999.0, 99999           # unknown format: don't block it
+            a = array.array("h"); a.frombytes(raw[: len(raw) - (len(raw) % 2)])
+            if not a:
+                return secs, 0.0, 0
+            peak = max(abs(min(a)), abs(max(a)))
+            step = max(1, len(a) // 48000)
+            sample = a[::step]
+            rms = math.sqrt(sum(x * x for x in sample) / max(1, len(sample)))
+            return secs, rms, peak
+        except Exception:
+            return 0.0, 99999.0, 99999
+
+    @staticmethod
+    def _qml_is_hint_echo(text):
+        t = " ".join(str(text or "").lower().replace(",", " ").replace(".", " ").replace(":", " ").split())
+        if not t:
+            return False
+        if "commands in english" in t or "elite dangerous ship commands" in t:
+            return True
+        words = t.split()
+        if len(words) < 6:
+            return False
+        vocab = set(" ".join(str(_TRANSCRIBE_HINT).lower().replace(",", " ").replace(".", " ").replace(":", " ").split()).split())
+        hits = sum(1 for w in words if w in vocab)
+        return hits / float(len(words)) >= 0.8
+
     def _transcribe_voice_file(self, path):
+        secs, rms, peak = self._qml_wav_level(path)
+        if secs < self._QML_PTT_MIN_SECONDS or rms < self._QML_PTT_MIN_RMS:
+            print(f"[VOICE] PTT clip not sent // {secs:.2f}s // level {rms:.0f} (too short or silent)", flush=True)
+            return ""
         try:
             text = self._qml_transcribe_inner(path)
         except _urlerror.HTTPError as exc:
@@ -8841,6 +9945,9 @@ class HeadlessBridgeApp(legacy.BridgeApp):
             self._qml_ai_credit_check(detail)
             raise copy
         self._qml_ai_credit_ok()
+        if self._qml_is_hint_echo(text):
+            print("[VOICE] PTT transcript dropped // it was the spelling hint read back, not speech", flush=True)
+            return ""
         return text
 
     def _openai_response_request(self, key, payload, timeout=60):
@@ -8885,6 +9992,10 @@ class HeadlessBridgeApp(legacy.BridgeApp):
         def field(name, value):
             parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n".encode("utf-8"))
         field("model", legacy.TRANSCRIBE_MODEL)
+        # v111 (the developer 2026-12-12: "launch" came back as "Ланч" in AI COMMS): say the audio is English,
+        # so a single short word isn't guessed as another language, and give Elite words as a spelling hint.
+        field("language", "en")
+        field("prompt", _TRANSCRIBE_HINT)
         parts.append(
             f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"command.wav\"\r\nContent-Type: audio/wav\r\n\r\n".encode("utf-8")
             + wav + b"\r\n"
@@ -9472,6 +10583,123 @@ class HeadlessBridgeApp(legacy.BridgeApp):
                         continue            # run the departure again from where it is: gear is up now
                     raise
                 raise
+
+    # ---- v174: AUTO HONK. After a jump, fire the discovery scanner (Elite's "honk") the way HCS voice packs
+    # and EliteAttack do: the commander says which fire group and trigger it's on (Elite doesn't record it).
+    # Analysis mode first, so weapons can't fire; then put the fire group and cockpit mode back.
+    def _qml_honk_tick(self):
+        cfg = getattr(self, "_qml_honk_cfg", ("OFF", "A", "SECONDARY"))
+        s = self.state_data
+        due = s.__dict__.get("_qml_honk_due")
+        if not due:
+            return
+        if cfg[0] == "OFF":
+            s._qml_honk_due = None
+            return
+        paused = self.__dict__.get("_qml_honk_paused")
+        if paused and paused == tuple(cfg[1:]):
+            s._qml_honk_due = None                       # v178: last honk found no scan with this group / trigger
+            self._native_command_log(f"AUTO HONK paused | group {cfg[1]} {cfg[2].lower()} gave no scan last time; change the setting to try again")
+            return
+        self._qml_honk_paused = None
+        t0, system, ts = due
+        age = time.monotonic() - t0
+        if age > 30.0:
+            s._qml_honk_due = None
+            self._native_command_log(f"AUTO HONK skipped | {system} | no quiet moment within 30 s")
+            return
+        if age < 3.0:
+            return
+        F = legacy.FLAGS
+        flags = int(getattr(s, "flags_value", 0) or 0)
+        if flags & F.get("FSD Jump", 1 << 30) or not flags & F.get("Supercruise", 1 << 4):
+            return
+        if flags & (F.get("Being Interdicted", 1 << 23) | F.get("In Danger", 1 << 22)) or not flags & F.get("In Main Ship", 1 << 24):
+            s._qml_honk_due = None
+            self._native_command_log(f"AUTO HONK skipped | {system} | danger, interdiction or not in your ship")
+            return
+        try:
+            if int((getattr(s, "status", {}) or {}).get("GuiFocus", 0) or 0) != 0:
+                return                                   # a panel or map is open: wait
+        except Exception:
+            pass
+        if self.native_command_busy or self.station_automation_busy or self.egress_phase != "IDLE":
+            return
+        try:
+            if not self.key_sender.elite_foreground():
+                return                                   # never pull Elite to the front for this
+        except Exception:
+            return
+        s._qml_honk_due = None
+
+        def start(c=cfg, sy=system, t=ts):              # reading old journals can take a moment: off the snapshot thread
+            if c[0] == "NEW" and _honk_visited_before(sy, t):
+                self._native_command_log(f"AUTO HONK skipped | {sy} | you've been here before")
+                return
+            if self.native_command_busy:
+                return
+            self._native_begin("Auto Honk", lambda: self._qml_honk_worker(c, sy))
+        threading.Thread(target=start, name="AutoHonk", daemon=True).start()
+
+    def _qml_honk_worker(self, cfg, system):
+        _mode, group, fire = cfg
+        s = self.state_data
+        index = "ABCDEFGH".index(group) if group in "ABCDEFGH" else 0
+        was_analysis = bool(s.flag("Analysis Mode"))
+        orig = self._qml_fire_group_now()
+        toggled = False
+        held = []
+        try:
+            if not was_analysis:
+                toggle = self._native_binding("PlayerHUDModeToggle")
+                self._native_tap(toggle, pause=0.1)
+                toggled = True                                # put it back even if the switch isn't confirmed
+                if not self._wait_for(lambda: s.flag("Analysis Mode"), timeout=2.0, interval=0.05):
+                    raise RuntimeError("the cockpit didn't switch to Analysis mode")
+            problem = self._qml_step_fire_group(index)
+            if problem:
+                raise RuntimeError(problem)
+            trigger = self._native_binding("PrimaryFire" if fire == "PRIMARY" else "SecondaryFire")
+            s._qml_honk_scan_t = 0.0
+            held = self.key_sender.press_binding(trigger)
+            end = time.monotonic() + 6.5
+            while time.monotonic() < end:
+                if self.native_command_cancel_event.is_set():
+                    break
+                time.sleep(0.05)
+            self.key_sender.release_held(held)
+            held = []
+            got = self._wait_for(lambda: float(s.__dict__.get("_qml_honk_scan_t", 0.0) or 0.0) > 0, timeout=3.0, interval=0.1)
+            self.native_command_status = "Auto Honk: " + ("system scanned." if got else "no scan reported.")
+            self._native_command_log(f"AUTO HONK {'DONE' if got else 'NO SCAN'} | {system} | group {group} {fire.lower()}")
+            if not got:
+                # v178 (group A secondary was his heat sink): don't fire the wrong thing every jump.
+                self._qml_honk_paused = (group, fire)
+                trig = "primary" if fire == "PRIMARY" else "secondary"
+                self._qml_say_command(f"No discovery scan from fire group {group}, {trig} fire. Auto honk is paused. "
+                                      f"Check Scanner Is On in Setup, Automation.", "honk-no-scan")
+        except Exception as exc:
+            self.native_command_status = f"Auto Honk: {exc}"
+            self._native_command_log(f"AUTO HONK FAILED | {system} | {exc}")
+            if not self.__dict__.get("_qml_honk_fail_said"):
+                self._qml_honk_fail_said = True
+                self._qml_say_command(f"Auto honk didn't work. {exc}", "honk-fail")
+        finally:
+            if held:
+                try:
+                    self.key_sender.release_held(held)
+                except Exception:
+                    pass
+            try:
+                if orig is not None and self._qml_fire_group_now() != orig:
+                    self._qml_step_fire_group(orig)
+            except Exception:
+                pass
+            try:
+                if toggled and s.flag("Analysis Mode"):
+                    self._native_tap(self._native_binding("PlayerHUDModeToggle"), pause=0.1)
+            except Exception:
+                pass
 
     def _qml_fire_group_now(self):
         try:
@@ -10799,7 +12027,25 @@ class HeadlessBridgeApp(legacy.BridgeApp):
             if prog:
                 text += f" | in front: {prog}"
         self._qml_command_file_log("CMD", text)
+        if text.startswith("FAIL ") and "did not confirm" in text and "charging" in text.lower():
+            self._qml_jump_not_started()                 # v176: say it, don't leave it in the log
         return super()._native_command_log(text)
+
+    # v176 (Cearlan: 11 jump starts that never charged): when the Bridge pressed the FSD key and Elite never
+    # started charging, say so, so the pilot knows to press it again. Says what happened, not why.
+    _QML_JUMP_NOT_STARTED = ("The jump didn't start. Press jump again when you're ready.",
+                             "No FSD charge. The jump didn't start. Hit jump yourself.",
+                             "Jump didn't take. Press jump again.")
+
+    def _qml_jump_not_started(self):
+        i = int(self.__dict__.get("_qml_jns_i", 0) or 0)
+        self._qml_jns_i = i + 1
+        self._qml_say_command(self._QML_JUMP_NOT_STARTED[i % len(self._QML_JUMP_NOT_STARTED)], "jump-not-started")
+
+    def _trade_loop_fsd_log(self, text):
+        if "No FSD Charging flag appeared" in str(text):
+            self._qml_jump_not_started()                 # v176: trade loop's FSD start, same callout
+        return super()._trade_loop_fsd_log(text)
 
     def nav_portable_route_current(self):
         if self.egress_phase != "IDLE":
@@ -11174,7 +12420,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
     # GuiFocus 2 (the left panel left open). These commands now press UI Back first (up to 3
     # times, waiting for Elite to confirm each one) and carry on once Elite is back in the
     # cockpit view. Only while Elite has the focus; any other refusal is unchanged.
-    _QML_BACKOUT_COMMANDS = {"Auto Launch", "Docking Protocol", "Request Docking"}
+    _QML_BACKOUT_COMMANDS = {"Auto Launch", "Docking Protocol", "Request Docking", "Colony Deliver"}
     _QML_GUI_NAMES = {1: "the right panel", 2: "the left panel", 3: "the comms panel", 4: "the role panel",
                       5: "station services", 6: "the galaxy map", 7: "the system map", 8: "the orrery",
                       9: "the FSS", 10: "the surface scanner", 11: "the codex"}
@@ -11245,6 +12491,165 @@ class HeadlessBridgeApp(legacy.BridgeApp):
             return -w <= age <= w
         except Exception:
             return False
+
+    # ---- v114: colony DELIVER (Transfer All at a construction site) ------------------------------
+    #  Dec 13, with screenshots: "it appears that when i land, i'm auto selected on
+    # construction services, but that might be different ... so we need a way to home to
+    # construction services ... go down until it stops, for me 21 times down got to exit ... then
+    # up one, right two, that should be transfer all" ... "it stays on transfer all, but it makes the
+    # center fill in with a confirm transfer button, one left click, then select it, then you wait
+    # for a sec while it transfers ... i would hit the back button once to take you back to the
+    # main screen". Buying and selling stay manual: Elite's market list order changes and the game
+    # never reports the highlighted row. Transfer All is a fixed button, and the journal confirms.
+    _QML_DELIVER_DOWNS = 35                 # 21 reach EXIT on the developer's site; extra presses stop at the bottom
+    _QML_DELIVER_DOWN_PAUSE = 0.02          # v114b: was 0.05; each tap is about 0.09 s of key press on top
+    _QML_DELIVER_OPEN_WAIT = 2.0            # v119: was 0.6 s; the page has to finish loading before the downs
+    _QML_DELIVER_CONFIRM_S = 15.0           # wait for ColonisationContribution after Confirm Transfer
+
+    def _qml_docked_at_build_site(self):
+        """(True, name) only when docked at the site of the colony project the Bridge is tracking.
+         Dec 13: "the button should only light up to sell all, when your back at the home site."
+        Any other construction site or station is refused, even one that would take the cargo."""
+        s = self.state_data
+        if not s.flag("Docked"):
+            return False, "not docked"
+        info = self.__dict__.get("_qml_docked_info") or {}
+        name = str(info.get("name") or s.station or "")
+        site_mid = getattr(s, "colonization_current_market_id", None)
+        if site_mid is None:
+            return False, "no colony project tracked yet"
+        site_name = str(getattr(s, "colonization_current_station", "") or "")
+        def norm(t):
+            return "".join(ch for ch in str(t or "").casefold() if ch.isalnum())
+        here_mid = info.get("market")
+        if here_mid not in (None, ""):
+            same = str(here_mid) == str(site_mid)
+        else:
+            same = bool(site_name) and norm(name) == norm(site_name)
+        if same:
+            return True, name or site_name
+        return False, f"docked at {name or 'a station'}, not your build site ({site_name or 'the tracked project'})"
+
+    def _qml_deliverable_cargo(self):
+        """Tons aboard that the build site still needs, and the names. If the site's list isn't
+        known yet, any cargo counts (the game itself decides what Transfer All moves)."""
+        s = self.state_data
+        aboard = {}
+        for c in list(getattr(s, "cargo", []) or []):
+            try:
+                n = int((c or {}).get("Count", 0) or 0)
+                if n > 0:
+                    key = legacy.market_commodity_key((c or {}).get("Name_Localised") or (c or {}).get("Name") or "")
+                    aboard[key] = aboard.get(key, 0) + n
+            except Exception:
+                pass
+        try:
+            rows = list(s.colonization_remaining_rows() or [])
+        except Exception:
+            rows = []
+        if not rows:
+            return sum(aboard.values()), ["cargo"]
+        tons, names = 0, []
+        for r in rows:
+            try:
+                key = legacy.market_commodity_key(r.get("name") or "")
+                if int(r.get("remaining", 0) or 0) > 0 and aboard.get(key, 0) > 0:
+                    tons += aboard[key]
+                    names.append(str(r.get("name") or ""))
+            except Exception:
+                pass
+        return tons, names
+
+    def _qml_note_station_event(self, e):
+        ev = str(e.get("event") or "")
+        if ev == "Docked":
+            self._qml_docked_info = {"type": str(e.get("StationType") or ""), "name": str(e.get("StationName") or ""),
+                                     "market": e.get("MarketID")}
+        elif ev == "Undocked":
+            self._qml_docked_info = {}
+        elif ev == "ColonisationContribution":
+            tons = 0
+            for row in e.get("Contributions") or []:
+                try:
+                    tons += max(0, int((row or {}).get("Amount", 0) or 0))
+                except Exception:
+                    pass
+            self._qml_contrib_seq = int(self.__dict__.get("_qml_contrib_seq", 0) or 0) + 1
+            self._qml_contrib_last = {"tons": tons, "rows": list(e.get("Contributions") or [])}
+
+    def start_colony_deliver(self):
+        self._native_begin("Colony Deliver", self._colony_deliver_worker)
+
+    def _colony_deliver_worker(self):
+        s = self.state_data
+        ok, why = self._qml_docked_at_build_site()
+        if not ok:
+            raise RuntimeError(f"DELIVER works at your build site: {why}.")
+        if self.station_automation_busy:
+            raise RuntimeError("station maintenance is still using the station menu.")
+        tons, names = self._qml_deliverable_cargo()
+        if tons <= 0:
+            self._qml_say_command("Nothing aboard that this site needs.", "deliver-none")
+            raise RuntimeError("nothing aboard that this site needs.")
+        up = self._native_binding("UI_Up")
+        down = self._native_binding("UI_Down")
+        left = self._native_binding("UI_Left")
+        right = self._native_binding("UI_Right")
+        select = self._native_binding("UI_Select")
+        back = self._native_binding("UI_Back")
+        self._native_prepare_cockpit("Colony Deliver")
+
+        def gui():
+            return int((s.status or {}).get("GuiFocus", 0) or 0)
+
+        start_seq = int(self.__dict__.get("_qml_contrib_seq", 0) or 0)
+        self.native_command_status = "Deliver: opening construction services..."
+        for _ in range(8):
+            self._native_tap(up, 0.045)
+        self._native_tap(down, 0.07)
+        self._native_command_log(f"Colony Deliver | {tons} t aboard for the site ({', '.join(names[:4])}) | station menu anchor TOP -> Down x1 -> Select")
+        self._native_tap(select, 0.12)
+        if not self._wait_for(lambda: gui() != 0, 5.0, 0.05):
+            raise RuntimeError("construction services didn't open (Elite still shows the cockpit menu); nothing else was pressed.")
+        self._native_command_log(f"Colony Deliver | construction services open (GuiFocus {gui()})")
+        # v119 (Dec 13, after a miss right after a Bridge restart: "i do think we need more wait
+        # time for the construction page to open before going down"). If the list isn't ready, some
+        # downs are swallowed, the cursor stops in the list, and Right lands on RENAME FACILITY.
+        time.sleep(self._QML_DELIVER_OPEN_WAIT)
+        self._native_command_log(f"Colony Deliver | waited {self._QML_DELIVER_OPEN_WAIT:.1f} s for the construction page")
+        self.native_command_status = "Deliver: moving to TRANSFER ALL..."
+        # v114b: faster downs ("the down arrows can go a bit faster ... i usually hold down").
+        # Still separate taps: a key held by software doesn't repeat the way a real held key does.
+        for _ in range(int(self._QML_DELIVER_DOWNS)):
+            self._native_tap(down, self._QML_DELIVER_DOWN_PAUSE)
+        self._native_tap(up, 0.09)
+        # v114b (the developer's first live run, Dec 13): Up from EXIT landed on CONFIRM TRANSFER, not
+        # RESET, so Right x2 went past TRANSFER ALL to RENAME FACILITY (only the System Architect
+        # sees it). Left x3 pins RESET at the row's left end first, wherever Elite put the cursor.
+        for _ in range(3):
+            self._native_tap(left, 0.09)
+        self._native_tap(right, 0.09)
+        self._native_tap(right, 0.09)
+        self._native_command_log(f"Colony Deliver | Down x{self._QML_DELIVER_DOWNS} (bottom, EXIT) -> Up x1 -> Left x3 (RESET) -> Right x2 -> Select (TRANSFER ALL)")
+        self._native_tap(select, 0.35)
+        self._native_tap(left, 0.12)
+        self._native_command_log("Colony Deliver | Left x1 -> Select (CONFIRM TRANSFER)")
+        self._native_tap(select, 0.12)
+        self.native_command_status = "Deliver: transferring... waiting for Elite to confirm"
+        delivered = self._wait_for(lambda: int(self.__dict__.get("_qml_contrib_seq", 0) or 0) > start_seq,
+                                   self._QML_DELIVER_CONFIRM_S, 0.10)
+        time.sleep(0.4)
+        if gui() != 0:
+            self._native_tap(back, 0.12)
+            self._wait_for(lambda: gui() == 0, 3.0, 0.05)
+        self._native_command_log(f"Colony Deliver | Back x1 -> station menu (GuiFocus {gui()})")
+        if delivered:
+            got = int((self.__dict__.get("_qml_contrib_last") or {}).get("tons", 0) or 0)
+            self.native_command_status = f"Deliver: CONFIRMED • {got:,} t handed over."
+            self._native_command_log(f"SUCCESS Colony Deliver | {got} t confirmed by the journal")
+            return
+        self._qml_say_command("Delivery not confirmed. Check the construction screen.", "deliver-fail")
+        raise RuntimeError("no delivery recorded by Elite after Confirm Transfer; nothing was retried.")
 
     def _auto_launch_worker(self):
         s = self.state_data
@@ -11378,7 +12783,65 @@ class HeadlessBridgeApp(legacy.BridgeApp):
             self._native_cancel_guard()
             time.sleep(0.02)
 
+    # v134 (the developer 2026-12-13): on TALKATIVE the voice warns just before every automatic boost
+    # (Clear + Jump mass-lock boosts, Dock approach boosts), so a boost while you're facing a station
+    # is never a surprise. The lines take turns; the key waits a moment so the warning comes first.
+    # The BOOST key you press yourself is not announced. Quiet and Balanced are unchanged.
+    # v136 ("it only needs to be the first time in a series"): one warning per run, on the
+    # first boost only; the line changes from run to run.
+    _QML_BOOST_FIRST = {"clear": ("Mass locked. Boosting clear.", "Boost coming. Hold on.", "Hold on. Boosting out.", "Here we go. Boosting clear."),
+                        "dock": ("Boosting in.", "Boost coming. Hold on.", "Hold on. Boosting in.")}
+
+    def _qml_boost_warning(self):
+        try:
+            status = str(getattr(self, "native_command_status", "") or "")
+            if not (status.startswith("Clear Station + FSD: mass locked") or status.startswith("Docking Protocol: approach boost")):
+                return
+            if self._voice_level_value() < legacy.VOICE_LEVELS.get("HIGH", 3):
+                return
+            kind = "clear" if status.startswith("Clear") else "dock"
+            if not re.search(r"(boost|approach boost) 1/", status):          # later boosts in the run: no warning, no pause
+                return
+            i = int(self.__dict__.get("_qml_boost_line_i", 0) or 0)
+            self._qml_boost_line_i = i + 1
+            lines = self._QML_BOOST_FIRST[kind]
+            line = lines[i % len(lines)]
+            if not self._voice_say("HIGH", line, kind="FLIGHT", key=f"boost-warning:{i}", cooldown=0):
+                return
+            self._native_command_log(f"VOICE boost warning | {line} | {status.split(':', 1)[0]}")
+        except Exception:
+            return
+        # v135: the pause gives way at once to CANCEL or another command (it used to hold the controls
+        # for the full 1.2 s, so a plot pressed mid-boost was refused once on 2026-12-13 18:17)
+        deadline = time.monotonic() + 1.2
+        ev = getattr(self, "native_command_cancel_event", None)
+        while time.monotonic() < deadline:
+            if ev is not None and ev.is_set():
+                break
+            time.sleep(0.03)
+        self._native_cancel_guard()       # cancelled or replaced: stop here, the boost key is not pressed
+
     def _native_tap(self, binding, pause=0.10):
+        if str((binding or {}).get("action") or "") == "UseBoostJuice":
+            self._qml_boost_warning()
+            try:
+                import haptics as _haptics
+                in_sc = bool(int(getattr(self.state_data, "flags_value", 0) or 0) & legacy.FLAGS.get("Supercruise", 1 << 4))
+                _haptics.sound_open(8.0)                     # v158: 8 s (was 4, 5 in supercruise)
+                if in_sc:                                    # v148: boost in supercruise = overcharge
+                    self.state_data._qml_vest_sco_t = time.monotonic()
+                    _haptics.play("sco_start")
+                else:
+                    _haptics.play("boost")
+            except Exception:
+                pass
+        elif str((binding or {}).get("action") or "") in ("HyperSuperCombination", "Supercruise", "Hyperspace"):
+            try:                                             # v163: Bridge FSD presses get the same kick
+                import haptics as _haptics
+                _haptics.sound_open(8.0)
+                _haptics.play("fsd_kick")
+            except Exception:
+                pass
         self._qml_wait_modifiers_up()
         if not self.__dict__.get("_qml_diag_on"):
             return super()._native_tap(binding, pause)
@@ -11407,8 +12870,48 @@ class HeadlessBridgeApp(legacy.BridgeApp):
             self._qml_diag_on = False
             self._native_command_log(f"DIAG {name} | summary | slowest Status.json read gap {gap:.2f} s (normal 0.5) | worst thread wake-up delay {int(stall * 1000)} ms")
 
+    def _qml_vest_pad(self):
+        """v165: the pad moving under you after Auto Launch: hum with a clunk every few seconds while still
+        docked (up to 100 s), then a lift rumble for 6 s after the clamps let go. Stops if the launch stops."""
+        try:
+            import haptics as _haptics
+        except Exception:
+            return
+        F = legacy.FLAGS
+        st = self.state_data
+        t0 = time.monotonic()
+        time.sleep(0.6)
+        try:
+            _haptics.sound_open(3.0)
+        except Exception:
+            pass
+        while time.monotonic() - t0 < 100.0:
+            docked = bool(int(getattr(st, "flags_value", 0) or 0) & F.get("Docked", 1))
+            if not docked:
+                break
+            if time.monotonic() - t0 > 3.0 and not self.native_command_busy:
+                return                                   # launch cancelled or failed: stop
+            t = time.monotonic() - t0
+            _haptics.play("pad_clunk" if int(t / 3.5) != int((t - 0.7) / 3.5) else "pad_move")
+            time.sleep(0.7)
+        else:
+            return
+        time.sleep(1.0)                                  # let the clamp release (launch) play first
+        t1 = time.monotonic()
+        while time.monotonic() - t1 < 6.0:
+            _haptics.play("lift_rumble")
+            time.sleep(0.7)
+
     def _native_begin(self, name, worker):
         name = str(name)
+        if name == "Auto Launch":                    # v147: vest spin-up when Auto Launch starts
+            try:
+                import haptics as _haptics
+                _haptics.play("auto_launch")
+                self.state_data._qml_vest_bridge_launch_t = time.monotonic()                      # v173
+                threading.Thread(target=self._qml_vest_pad, name="VestPad", daemon=True).start()   # v165
+            except Exception:
+                pass
         if name in self._QML_DIAG_COMMANDS and self.egress_phase == "IDLE" and not (self.native_command_busy and str(self.native_command_name) == name):
             before = int(getattr(self, "native_command_generation", 0) or 0)
             result = self._qml_native_begin(name, worker)
@@ -13140,6 +14643,13 @@ SETUP_OVERRIDE_DEFAULTS = {
     # 2.0.8: the Elite journal folder the player picked in Setup > Status ("" = find it)
     "journal_dir": "",
     "supporter_code": "",
+    # v110: the last 10 supporter code entries for the support file (time, result, reason, serial,
+    # tier, name, flags). Never the code itself: support files get posted publicly.
+    "supporter_log": [],
+    # v112: KOKORO is kept here because the .95 settings file only knows AUTO / SUPERTONIC /
+    # WINDOWS; voice_by_engine remembers the voice picked on each engine (AUTO, KOKORO, WINDOWS)
+    "voice_engine_choice": "",
+    "voice_by_engine": {},
     # 2026-11-17 Missions page: the ship voice warns 30 minutes before a mission runs out and
     # says when you're docked where a mission can be handed in
     "mission_voice": True,
@@ -13157,6 +14667,9 @@ SETUP_OVERRIDE_DEFAULTS = {
     "collector_group": "A",
     "collector_fire": "SECONDARY",
     "collector_confirmed": False,          # the commander has told the Bridge where collectors are
+    "auto_honk": "OFF",                    # v174: OFF / NEW (systems you haven't been to) / EVERY jump
+    "honk_group": "A",                     # fire group the discovery scanner is on
+    "honk_fire": "SECONDARY",              # trigger it's on
 }
 
 
@@ -13337,9 +14850,61 @@ def _qml_restrict_controller_bindings_to_ptt(app):
     return removed
 
 
+_QML_MOD_VK_BITS = {0x10: 0x0004, 0xA0: 0x0004, 0xA1: 0x0004,      # Shift (either side)
+                    0x11: 0x0002, 0xA2: 0x0002, 0xA3: 0x0002,      # Ctrl
+                    0x12: 0x0001, 0xA4: 0x0001, 0xA5: 0x0001,      # Alt
+                    0x5B: 0x0008, 0x5C: 0x0008}                    # Win
+
+
+def _qml_elite_keyboard_chords(app):
+    """v186: every keyboard combo the active Elite profile uses, as {(modifier bits, vk): [control names]}.
+    Left and right Ctrl / Alt / Shift count the same, as they do for a Windows hotkey. A combo whose
+    modifier is an ordinary key (Elite allows that) can't match a Bridge hotkey and is skipped."""
+    out = {}
+    bindings = getattr(app, "bindings", None)
+    root = getattr(bindings, "root", None)
+    sender = getattr(app, "key_sender", None)
+    if root is None or sender is None:
+        return out
+    names = getattr(bindings, "DISPLAY_NAMES", {}) or {}
+    human = getattr(bindings, "_humanize_action_name", None)
+    for elem in root:
+        for slot in ("Primary", "Secondary"):
+            node = elem.find(slot)
+            if node is None or node.attrib.get("Device") != "Keyboard" or not node.attrib.get("Key"):
+                continue
+            try:
+                vk = int(sender.vk_for(str(node.attrib["Key"])))
+                bits, ok = 0, True
+                for m in node.findall("Modifier"):
+                    if m.attrib.get("Device") != "Keyboard" or not m.attrib.get("Key"):
+                        continue
+                    b = _QML_MOD_VK_BITS.get(int(sender.vk_for(str(m.attrib["Key"]))))
+                    if not b:
+                        ok = False
+                        break
+                    bits |= b
+            except Exception:
+                continue
+            if not ok:
+                continue
+            try:
+                label = names.get(elem.tag) or (human(elem.tag) if callable(human) else elem.tag)
+            except Exception:
+                label = elem.tag
+            lst = out.setdefault((bits, vk), [])
+            if label not in lst:
+                lst.append(label)
+    return out
+
+
 def _setup_control_rows(app):
     """Read-only fixed Bridge shortcuts for keyboard/Stream Deck use."""
     rows = []
+    try:
+        elite_chords = _qml_elite_keyboard_chords(app)     # v186: hotkey vs Elite bind clash
+    except Exception:
+        elite_chords = {}
     registered = set(getattr(getattr(app, "bridge_hotkeys", None), "registered", {}) or {})
     failures = getattr(getattr(app, "bridge_hotkeys", None), "failures", {}) or {}
     overrides = getattr(app, "_qml_hotkey_overrides", {}) or {}
@@ -13347,6 +14912,12 @@ def _setup_control_rows(app):
         override = overrides.get(command_id) if isinstance(overrides, dict) else None
         cleared = bool(isinstance(override, dict) and override.get("cleared"))
         hotkey = "" if cleared else _qml_hotkey_display_safe(str((override or {}).get("display") or default_hotkey), int((override or {}).get("vk") or default_vk))
+        elite_clash = []
+        if hotkey and elite_chords:
+            try:
+                elite_clash = elite_chords.get((_hotkey_mods_from_display(hotkey), int((override or {}).get("vk") or default_vk)), [])
+            except Exception:
+                elite_clash = []
         controller_binding = (getattr(app, "controller_bindings", {}) or {}).get(command_id)
         try:
             controller_label = app.controller_manager.binding_label(controller_binding) if isinstance(controller_binding, dict) else "NOT MAPPED"
@@ -13369,6 +14940,8 @@ def _setup_control_rows(app):
             "controllerConflict": bool(controller_conflicts),
             "controllerConflictDetail": str(controller_conflict_detail).upper(),
             "required": bool(command_id == "push_to_talk"),
+            "eliteClash": bool(elite_clash),                                   # v186
+            "eliteClashDetail": ", ".join(elite_clash[:3]).upper() + (f" +{len(elite_clash) - 3} MORE" if len(elite_clash) > 3 else ""),
         })
     return rows
 
@@ -13673,7 +15246,7 @@ def _set_windows_user_api_key(value: str):
             raise RuntimeError(f"Could not save the API key for this Windows user: {exc}")
 
 
-# ---- 2.1 (Lab v106): PC specs in the support file (Dec 12 testing: "pulls pc specs when it creates the
+# ---- 2.1 (Lab v106): PC specs in the support file (Dec 12: "pulls pc specs when it creates the
 # log file so we know if they are on an i3 or HDD"). Read once when a support file is made, never while
 # flying. Windows registry + one short PowerShell call for drive types; every field falls back to "?".
 # No serial numbers, user names or network details.
@@ -13826,6 +15399,90 @@ def _pc_specs_text(journal_dir, bridge_dir, run_ps=None, info=None):
     else:
         lines.append("Screen: ?")
     lines.append(f"Python: {sys.version.split()[0]}")
+    return "\n".join(lines)
+
+
+
+# ---- v111: speech-to-text hint (English, Elite words). Sent with every push-to-talk transcription.
+_TRANSCRIBE_HINT = ("Elite Dangerous ship commands in English: dock, launch, request docking, boost, supercruise, "
+                    "supercruise overcharge, clear and jump, plot route, cancel, landing gear, hardpoints, cargo scoop, "
+                    "frame shift drive, FSD, construction site, colony, fleet carrier, Commander.")
+
+# ---- v110: supporter code status in the support file (the developer 2026-12-12: "it might be good to see
+# what or when a code was entered, this might help in troubleshooting if someone says their code
+# didn't work"). Never the code itself, not even part of it: testers post support files publicly.
+_SUPPORTER_LOG_MAX = 10
+
+
+def _supporter_flags(got) -> list:
+    got = got or {}
+    return [n for n, k in (("TEST PILOT", "testPilot"), ("FOUNDING", "founding"), ("ALL ACCESS", "allAccess"),
+                           ("PATCH TEST", "patchTest")) if got.get(k)]
+
+
+def _supporter_log_add(overrides, result, code, got) -> None:
+    try:
+        got = got if isinstance(got, dict) else {}
+        row = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "result": str(result),
+               "length": len(str(code or ""))}
+        if got.get("ok"):
+            row.update({"serial": got.get("serial"), "tier": str(got.get("tierName") or ""),
+                        "year": got.get("year"), "name": str(got.get("name") or "")[:40],
+                        "flags": _supporter_flags(got)})
+        elif result == "REFUSED":
+            row["reason"] = str(got.get("reason") or "That code didn't work.")[:160]
+        log = list(overrides.get("supporter_log") or [])
+        log.append(row)
+        overrides["supporter_log"] = log[-_SUPPORTER_LOG_MAX:]
+    except Exception:
+        pass
+
+
+def _frontend_setting(group, key, default="?"):
+    """A value the QML frontend keeps in QSettings (HKCU\\Software\\EliteAIBridge\\QMLFrontend)."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, rf"Software\EliteAIBridge\QMLFrontend\{group}") as k:
+            v, _t = winreg.QueryValueEx(k, key)
+            return str(v)
+    except Exception:
+        return default
+
+
+def _supporter_section_text(overrides, patch_setting=None) -> str:
+    lines = ["SUPPORTER CODE"]
+    code = str((overrides or {}).get("supporter_code") or "")
+    if code:
+        try:
+            got = _supporter_codes.read_code(code)
+        except Exception as exc:
+            got = {"ok": False, "reason": type(exc).__name__}
+        if got.get("ok"):
+            flags = ", ".join(_supporter_flags(got)) or "none"
+            lines.append(f"Saved code: OK // serial {got.get('serial')} // {got.get('tierName') or 'SUPPORTER'} {got.get('year')}"
+                         f" // name {got.get('name') or '-'} // flags {flags}")
+        else:
+            lines.append(f"Saved code: does not check out ({got.get('reason') or '?'})")
+    else:
+        lines.append("Saved code: none")
+    log = list((overrides or {}).get("supporter_log") or [])
+    if log:
+        lines.append("Entries (newest last):")
+        for r in log[-_SUPPORTER_LOG_MAX:]:
+            r = r if isinstance(r, dict) else {}
+            if r.get("result") == "ACCEPTED":
+                extra = (f"serial {r.get('serial')} // {r.get('tier') or 'SUPPORTER'} {r.get('year')} // name {r.get('name') or '-'}"
+                         f" // flags {', '.join(r.get('flags') or []) or 'none'}")
+            elif r.get("result") == "REFUSED":
+                extra = f"{r.get('reason') or '?'} // pasted {r.get('length', '?')} characters"
+            else:
+                extra = "code cleared"
+            lines.append(f"  {r.get('time', '?')}  {r.get('result', '?')}  {extra}")
+    else:
+        lines.append("Entries: none recorded (codes entered before v110 aren't in this list)")
+    p = patch_setting if patch_setting is not None else _frontend_setting("patches", "active", "AUTO")
+    lines.append(f"Header patch setting: {p or 'AUTO'}"
+                 + (" (test pilot patch with a TEST PILOT code, else the highest patch earned)" if str(p or "AUTO").upper() == "AUTO" else ""))
     return "\n".join(lines)
 
 
@@ -14020,6 +15677,90 @@ class BridgeHost:
         except Exception:
             pass
         self.app._qml_user_ai_context = str(self.setup_overrides.get("ai_context") or "").strip()[:1000]
+        try:
+            self._voice_restore_engine()
+        except Exception as exc:
+            print(f"[VOICE] engine restore failed: {exc}", flush=True)
+
+    # ---- v112 voice engine choice ---------------------------------------------------
+    def _voice_by_engine(self):
+        d = self.setup_overrides.get("voice_by_engine")
+        if not isinstance(d, dict):
+            d = {}
+            self.setup_overrides["voice_by_engine"] = d
+        return d
+
+    def _voice_remember(self, engine, name):
+        engine = "AUTO" if str(engine).upper() in ("AUTO", "SUPERTONIC") else str(engine).upper()
+        self._voice_by_engine()[engine] = str(name)
+        self._voice_sync_fallbacks()
+        self._save_setup_overrides()
+
+    def _voice_sync_fallbacks(self):
+        d = self._voice_by_engine()
+        try:
+            sup = str(d.get("AUTO") or SUPERTONIC_DEFAULT_VOICE)
+            kok = str(d.get("KOKORO") or KOKORO_DEFAULT_VOICE)
+            self.app.voice_engine.fallback_voices = {
+                "AUTO": sup if sup in legacy.VoiceSpeechWorker.SUPER_VOICES else SUPERTONIC_DEFAULT_VOICE,
+                "KOKORO": kok if kok in KOKORO_VOICES else KOKORO_DEFAULT_VOICE,
+            }
+        except Exception:
+            pass
+
+    def _voice_valid_names(self, engine):
+        if engine == "AUTO":
+            return list(legacy.VoiceSpeechWorker.SUPER_VOICES)
+        if engine == "KOKORO":
+            return list(KOKORO_VOICES)
+        try:
+            return list(self.app.voice_engine.windows_voice_names()) or ["System Default"]
+        except Exception:
+            return ["System Default"]
+
+    def _voice_switch_engine(self, value):
+        target = str(value or "").strip().upper()
+        if target == "SUPERTONIC":
+            target = "AUTO"
+        if target not in ("AUTO", "KOKORO", "WINDOWS"):
+            raise ValueError("voice engine unavailable")
+        current = str(self.app.voice_engine_mode_var.get() or "AUTO").upper()
+        current = "AUTO" if current == "SUPERTONIC" else current
+        d = self._voice_by_engine()
+        d[current] = str(self.app.voice_name_var.get() or "")
+        defaults = {"AUTO": SUPERTONIC_DEFAULT_VOICE, "KOKORO": KOKORO_DEFAULT_VOICE, "WINDOWS": "System Default"}
+        name = str(d.get(target) or defaults[target])
+        valid = self._voice_valid_names(target)
+        if name not in valid:
+            name = defaults[target] if defaults[target] in valid else valid[0]
+        self.app.voice_engine_mode_var.set(target)
+        self.app.voice_name_var.set(name)
+        self.setup_overrides["voice_engine_choice"] = "KOKORO" if target == "KOKORO" else ""
+        self.app.voice_engine.engine_note = ""
+        self._voice_sync_fallbacks()
+        self._save_setup_overrides()
+        if target == "KOKORO":
+            st = _KOKORO.state()
+            if st in ("NEEDS DOWNLOAD", "FAILED", "NO PACKAGE"):
+                _KOKORO.start_download(on_done=lambda ok: ok and self.app.voice_engine.warm_kokoro_async())
+            elif st == "READY":
+                self.app.voice_engine.warm_kokoro_async()
+
+    def _voice_restore_engine(self):
+        self._voice_sync_fallbacks()
+        if str(self.setup_overrides.get("voice_engine_choice") or "").upper() != "KOKORO":
+            return
+        name = str(self._voice_by_engine().get("KOKORO") or KOKORO_DEFAULT_VOICE)
+        if name not in KOKORO_VOICES:
+            name = KOKORO_DEFAULT_VOICE
+        self.app.voice_engine_mode_var.set("KOKORO")
+        self.app.voice_name_var.set(name)
+        self.app._voice_apply_settings(save=False)
+        st = _KOKORO.state()
+        if st in ("NEEDS DOWNLOAD", "FAILED", "NO PACKAGE"):
+            _KOKORO.start_download(on_done=lambda ok: ok and self.app.voice_engine.warm_kokoro_async())
+        elif st == "READY":
+            self.app.voice_engine.warm_kokoro_async()
 
     def _load_ai_usage_totals(self):
         defaults = {"calls": 0, "input_tokens": 0, "output_tokens": 0, "transcription_calls": 0, "transcription_failures": 0, "transcription_seconds": 0.0}
@@ -14242,23 +15983,6 @@ class BridgeHost:
         pairs.sort(key=lambda p:(-p["score"],-(p.get("observed_cr_per_hour") or 0),-p["profit_per_load"],p.get("start_ly",10**9),p["leg_ly"],p["arrival_total_ls"]))
         return pairs
 
-    def _known_prohibited_at_sell(self, pair):
-        """Best-effort legal-market guard using station CAPI metadata when available."""
-        sell=pair.get("sell") or {}; system=str(sell.get("system") or ""); station=str(sell.get("station") or ""); commodity=str(pair.get("commodity") or "")
-        if not system or not station or not commodity:
-            return False
-        try:
-            rows=self.app.eddata_client.stations_in_system(system, timeout=5)
-        except Exception:
-            return False
-        wanted=self.app._trade_norm(commodity); station_key=self.app._trade_norm(station)
-        for row in rows:
-            if self.app._trade_norm(row.get("stationName") or row.get("name")) != station_key:
-                continue
-            prohibited=row.get("prohibited") or []
-            if isinstance(prohibited,str): prohibited=[prohibited]
-            return any(self.app._trade_norm(x)==wanted for x in prohibited)
-        return False
 
     # ---- Colonization WHERE TO BUY (retro redesign) -------------------------
     # Buy-side market search for one commodity, nearest first, up to 30 rows with
@@ -14297,6 +16021,10 @@ class BridgeHost:
                 except Exception:
                     hidden = 0
                 rows = sorted(rows or [], key=lambda r: float(r.get("distance_ly") if r.get("distance_ly") is not None else 1e9))
+                try:   # v186: the pad your ship needs (None when the ship type isn't known)
+                    need_pad = app._current_ship_pad_requirement()[0]
+                except Exception:
+                    need_pad = None
                 for r in rows[:30]:
                     age_s = legacy.market_age_seconds(r.get("updated_at"))
                     stock = "inf" if r.get("infinite_volume") else int(r.get("volume") or r.get("stock") or 0)
@@ -14311,6 +16039,11 @@ class BridgeHost:
                         "age": legacy.market_age_text(r.get("updated_at")),
                         "ageHours": -1.0 if age_s is None else round(float(age_s) / 3600.0, 2),
                     })
+                    try:   # v186: 1 = your ship fits, 0 = pad too small, -1 = pad unknown (unknown ship: large pad only, as before)
+                        code = app._market_pad_code(r.get("pad"))
+                    except Exception:
+                        code = None
+                    rows_out[-1]["fits"] = -1 if code is None else (int(code >= 3) if not need_pad else int(code >= int(need_pad)))
                     self._colony_place_fill(rows_out[-1], r)      # 2.1 (Lab v105): what kind of place, which body
                 self.colony_supply_rows = rows_out
                 hid = f" // {hidden} HIDDEN BY TRADE FILTERS" if hidden else ""
@@ -14327,7 +16060,7 @@ class BridgeHost:
         threading.Thread(target=worker, daemon=True, name="ColonySupplySearch").start()
 
     # ---- 2.1 (Lab v105): NEXT RUN says what kind of place the buy station is, and which body ----
-    # Dec 12 testing: hauling Ceramic Composites from Benoit Heights, nothing in the Bridge said it
+    #  Dec 12: hauling Ceramic Composites from a station, nothing in the Bridge said it
     # was a planet base or which planet it was on. The market search already brings the station
     # type and its distance from the star; the body comes from the journal (places you've been)
     # or from EDSM's stations list for that system (body name, and latitude / longitude for surface
@@ -15237,6 +16970,14 @@ class BridgeHost:
         self.app._qml_collector_cfg = (str(self.setup_overrides.get("collector_group") or "A"),
                                        str(self.setup_overrides.get("collector_fire") or "SECONDARY"))
         self.app._qml_collector_confirmed = bool(self.setup_overrides.get("collector_confirmed", False))
+        honk = (str(self.setup_overrides.get("auto_honk") or "OFF").upper(), str(self.setup_overrides.get("honk_group") or "A").upper(),
+                str(self.setup_overrides.get("honk_fire") or "SECONDARY").upper())
+        snap["setupAutoHonk"], snap["setupHonkGroup"], snap["setupHonkFire"] = honk
+        self.app._qml_honk_cfg = honk
+        try:
+            self.app._qml_honk_tick()                    # v174: honk after a jump when it's safe
+        except Exception:
+            pass
         try:
             self._limpet_voice_tick()
         except Exception:
@@ -15298,10 +17039,24 @@ class BridgeHost:
             except Exception:
                 fresh = False
             running = fresh and not ended
-            newest_d = _debrief_session(events)
+            # v175: the balance now (Status.json) ends the newest session; a session's start credits end the one before
+            bal_now = None
+            try:
+                bal_now = int((getattr(self.app.state_data, "status", {}) or {}).get("Balance"))
+            except Exception:
+                try:
+                    bal_now = int(json.loads(Path(legacy.STATUS_FILE).read_text(encoding="utf-8")).get("Balance"))
+                except Exception:
+                    bal_now = None
+            newest_start = None
+            for e in events:
+                if e.get("event") == "LoadGame" and e.get("Credits") is not None:
+                    newest_start = int(e.get("Credits"))
+                    break
+            newest_d = _debrief_session(events, end_balance=bal_now)
             if running:
                 this = newest_d
-                last = _debrief_session(_debrief_read(sessions[-2])) if len(sessions) > 1 else None
+                last = _debrief_session(_debrief_read(sessions[-2]), end_balance=newest_start) if len(sessions) > 1 else None
             else:
                 this, last = None, newest_d
             self._debrief = {"ready": True, "this": this, "last": last, "running": running}
@@ -15621,6 +17376,31 @@ class BridgeHost:
             except Exception:
                 continue
         snap["colonizationWrongCargo"] = ", ".join(wrong[:3]).upper()
+        self._qml_wrong_cargo_voice(wrong)
+
+    def _qml_wrong_cargo_voice(self, wrong):
+        """v172 ("I just bought the wrong cargo and she didn't say anything; the Bridge saw it"):
+        say it once when something the site doesn't need comes aboard. The first look after start only
+        notes what's already there, so an old load doesn't nag on every start."""
+        now = set(wrong)
+        seen = self.__dict__.get("_qml_wrong_seen")
+        self._qml_wrong_seen = now
+        if seen is None:
+            return
+        new = [w for w in wrong if w not in seen]
+        if not new:
+            return
+        names = " and ".join(new[:2])
+        line = _random.choice([
+            f"Hold on. The site doesn't need {names}. Sell it before you haul.",
+            f"Wrong cargo. {names} isn't on the shopping list.",
+            f"Check your hold. The site has no use for {names}.",
+        ])
+        try:
+            self.app._qml_say_command(line, "colony-wrong-cargo")
+            self.app._native_command_log(f"COLONY wrong cargo aboard | {', '.join(new)}")
+        except Exception:
+            pass
 
     def _run_best_trade_search(self, anchor, cargo, min_runs, max_start_ly, max_leg_ly, max_ls, legality, rare_mode, origin_coords):
         with self.trade_best_lock:
@@ -15768,7 +17548,7 @@ class BridgeHost:
 
                 if self.path == "/command":
                     command = str(data.get("command") or "").strip().lower()
-                    allowed = {"dock", "launch", "clear", "cancel", "nav_plot", "nav_memory_plot", "nav_memory_set", "nav_memory_capture", "combat_mode", "combat_enter", "combat_leave", "combat_threat", "combat_powerplant", "combat_best_target", "combat_egress", "combat_toggle_pips", "combat_toggle_subsystem", "combat_res_low", "combat_res_std", "combat_res_high", "combat_res_haz", "combat_res_all", "combat_res_plot", "combat_res_plot_index", "combat_fighter_1", "combat_fighter_2", "combat_fighter_recall", "combat_wing_target_1", "combat_wing_target_2", "combat_wing_target_3", "combat_navlock_1", "combat_navlock_2", "combat_navlock_3", "combat_firegroup_next", "trade_buy", "trade_sell", "trade_start", "trade_pause", "trade_config", "trade_route_search", "trade_route_use_index", "trade_best_search", "trade_best_use_index", "trade_learn_recent", "trade_trip_reset", "colonization_project_use_index", "colonization_find_supply", "colonization_supply_search", "save_data", "journal", "diagnostic", "cmdr_refresh", "mic_test", "hearing_test", "mic_hearing_check", "voice_test", "wizard_ptt_test", "ptt_map", "voice_toggle_input_mode", "voice_cycle_level", "voice_cycle_attention", "voice_set_attention", "ai_cycle_tool_mode", "ai_toggle_smart_auto", "ai_toggle_launch_rule", "ai_approve", "ai_reject", "clear_rules", "ai_usage_reset", "audio_rescan", "setup_preflight", "setup_binds", "setup_api_key_set", "setup_api_key_verify", "setup_setting", "achievement_note", "station_refuel", "station_repair", "station_rearm", "deck_boost", "control_bind", "control_bind_row", "control_clear", "control_clear_row", "control_cancel", "control_copy_hotkey", "control_set_hotkey", "control_clear_hotkey", "control_restore_hotkeys", "control_keyboard_capture_begin", "control_keyboard_capture_end", "control_conflict_ack", "ui_cue", "wizard_open", "wizard_close", "wizard_music_start", "wizard_music_stop", "wizard_runtime_gate", "wizard_narrate", "wizard_narrate_page_1", "wizard_narrate_page_2", "wizard_narrate_page_3", "wizard_narrate_page_4", "wizard_narrate_page_5", "wizard_narrate_page_6", "wizard_narrate_page_7", "page_help_start", "page_help_stop", "orientation_intro", "orientation_stopped", "orientation_complete", "ui_context", "sfx_select", "sfx_set_enabled", "sfx_import_path", "sfx_test", "sfx_reset", "audio_set_level", "audio_set_device", "voice_set_tuning",
+                    allowed = {"dock", "launch", "clear", "cancel", "nav_plot", "nav_memory_plot", "nav_memory_set", "nav_memory_capture", "combat_mode", "combat_enter", "combat_leave", "combat_threat", "combat_powerplant", "combat_best_target", "combat_egress", "combat_toggle_pips", "combat_toggle_subsystem", "combat_res_low", "combat_res_std", "combat_res_high", "combat_res_haz", "combat_res_all", "combat_res_plot", "combat_res_plot_index", "combat_fighter_1", "combat_fighter_2", "combat_fighter_recall", "combat_wing_target_1", "combat_wing_target_2", "combat_wing_target_3", "combat_navlock_1", "combat_navlock_2", "combat_navlock_3", "combat_firegroup_next", "trade_buy", "trade_sell", "trade_start", "trade_pause", "trade_config", "trade_route_search", "trade_route_use_index", "trade_best_search", "trade_best_use_index", "trade_learn_recent", "trade_trip_reset", "colonization_project_use_index", "colonization_find_supply", "colony_deliver", "colonization_supply_search", "save_data", "journal", "diagnostic", "cmdr_refresh", "mic_test", "hearing_test", "mic_hearing_check", "voice_test", "haptics_test", "haptics_level", "haptics_sound", "haptics_sens", "haptics_enabled", "haptics_strength", "haptics_probe", "wizard_ptt_test", "ptt_map", "voice_toggle_input_mode", "voice_cycle_level", "voice_cycle_attention", "voice_set_attention", "ai_cycle_tool_mode", "ai_toggle_smart_auto", "ai_toggle_launch_rule", "ai_approve", "ai_reject", "clear_rules", "ai_usage_reset", "audio_rescan", "setup_preflight", "setup_binds", "setup_api_key_set", "setup_api_key_verify", "setup_setting", "achievement_note", "station_refuel", "station_repair", "station_rearm", "deck_boost", "control_bind", "control_bind_row", "control_clear", "control_clear_row", "control_cancel", "control_copy_hotkey", "control_set_hotkey", "control_clear_hotkey", "control_restore_hotkeys", "control_keyboard_capture_begin", "control_keyboard_capture_end", "control_conflict_ack", "ui_cue", "wizard_open", "wizard_close", "wizard_music_start", "wizard_music_stop", "wizard_runtime_gate", "wizard_narrate", "wizard_narrate_page_1", "wizard_narrate_page_2", "wizard_narrate_page_3", "wizard_narrate_page_4", "wizard_narrate_page_5", "wizard_narrate_page_6", "wizard_narrate_page_7", "page_help_start", "page_help_stop", "orientation_intro", "orientation_stopped", "orientation_complete", "ui_context", "sfx_select", "sfx_set_enabled", "sfx_import_path", "sfx_test", "sfx_reset", "audio_set_level", "audio_set_device", "voice_set_tuning",
                                "mining_fg_a", "mining_fg_b", "mining_fg_c", "mining_fg_d", "mining_fg_e", "mining_reset", "mining_collector", "mining_plot_ring",
                                "debrief_say_this", "debrief_say_last"}
                     if command not in allowed:
@@ -15828,7 +17608,7 @@ class BridgeHost:
                         item["kind"] = kind; item["device"] = device
                     if command == "voice_set_tuning":
                         field = str(data.get("field") or "").strip().lower()
-                        if field not in {"name", "pitch", "effect", "effect_strength", "speed"}:
+                        if field not in {"engine", "name", "pitch", "effect", "effect_strength", "speed", "kokoro_install", "preview"}:
                             self._json(400, {"ok": False, "error": "valid voice tuning field required"})
                             return
                         item["field"] = field
@@ -15859,6 +17639,7 @@ class BridgeHost:
                             "auto_chaff", "auto_chaff_profile", "ai_trade_auto", "ai_mission_auto", "ai_travel_auto",
                             "ai_smart_auto", "commander_address", "ai_context", "ai_tool_mode", "bridge_mode",
                             "debrief_on_start", "powerplay_callouts", "mission_voice", "patch_voice", "dock_boost", "mining_wanted", "collector_group", "collector_fire", "collector_confirmed",
+                            "auto_honk", "honk_group", "honk_fire",
                             "raw_targets", "trade_pad", "trade_stations", "journal_dir", "supporter_code",
                         }
                         if name not in allowed_setup_names:
@@ -15888,6 +17669,18 @@ class BridgeHost:
                                 self._json(400, {"ok": False, "error": "fire group A to H"})
                                 return
                         elif name == "collector_fire":
+                            value = "PRIMARY" if str(value or "").upper() == "PRIMARY" else "SECONDARY"
+                        elif name == "auto_honk":
+                            value = str(value or "OFF").strip().upper()
+                            if value not in ("OFF", "NEW", "EVERY"):
+                                self._json(400, {"ok": False, "error": "auto honk OFF, NEW or EVERY"})
+                                return
+                        elif name == "honk_group":
+                            value = str(value or "A").strip().upper()[:1]
+                            if not value or value not in "ABCDEFGH":
+                                self._json(400, {"ok": False, "error": "fire group A to H"})
+                                return
+                        elif name == "honk_fire":
                             value = "PRIMARY" if str(value or "").upper() == "PRIMARY" else "SECONDARY"
                         elif name == "commander_address":
                             value = str(value or "Commander").strip()[:120]
@@ -15928,7 +17721,7 @@ class BridgeHost:
                             page = int(data.get("page", 0))
                         except Exception:
                             page = -1
-                        if page < 0 or page > 13:
+                        if page < 0 or page > 18:
                             self._json(400, {"ok": False, "error": "valid page index required"})
                             return
                         item["page"] = page
@@ -15964,6 +17757,20 @@ class BridgeHost:
                             self._json(400, {"ok": False, "error": "valid RES result index required"})
                             return
                         item["index"] = idx
+                    if command == "nav_plot":               # v146: station + reason for the route voice line
+                        for key, lim in (("station", 120), ("purpose", 80)):
+                            if data.get(key):
+                                item[key] = str(data.get(key) or "").strip()[:lim]
+                    if command == "haptics_strength":       # v159: vest strength 10-100
+                        item["strength"] = str(data.get("strength") or "").strip()[:4]
+                    if command == "haptics_enabled":        # v154: the VEST switch
+                        item["on"] = str(data.get("on") or "").strip().lower()[:5]
+                    if command == "haptics_sens":           # v153: vest sound sensitivity 1-5
+                        item["sens"] = str(data.get("sens") or "").strip()[:2]
+                    if command == "haptics_sound":          # v150: vest SOUND mode
+                        item["mode"] = str(data.get("mode") or "").strip().upper()[:12]
+                    if command == "haptics_level":          # v143b: pass the chosen vest level through
+                        item["level"] = str(data.get("level") or "").strip().upper()[:12]
                     if command in {"trade_config", "trade_start"}:
                         for key in ("commodity", "cargo", "buy_system", "buy_station", "sell_system", "sell_station", "run_length"):
                             if key in data:
@@ -16507,7 +18314,11 @@ class BridgeHost:
                         pc_text = _pc_specs_text(Path(getattr(legacy, "JOURNAL_DIR")), Path(__file__).resolve().parent)
                     except Exception as exc:
                         pc_text = f"PC: could not read ({type(exc).__name__})"
-                    diagnostic_target.write_text(pc_text + "\n\n" + self.app.diagnostic_text() + "\n", encoding="utf-8")
+                    try:
+                        sup_text = _supporter_section_text(self.setup_overrides)
+                    except Exception as exc:
+                        sup_text = f"SUPPORTER CODE\nCould not read ({type(exc).__name__})"
+                    diagnostic_target.write_text(pc_text + "\n\n" + sup_text + "\n\n" + self.app.diagnostic_text() + "\n", encoding="utf-8")
                     metadata = {
                         "integration_version": INTEGRATION_VERSION,
                         "backend_version": BACKEND_VERSION,
@@ -16623,7 +18434,7 @@ class BridgeHost:
                 elif command == "page_help_stop":
                     self.app.after(0, self.app._page_help_stop)
                 elif command == "ui_context":
-                    page = max(0, min(17, int(item.get("page", 0))))
+                    page = max(0, min(18, int(item.get("page", 0))))
                     workspace = str(item.get("workspace") or "main").strip().lower()
                     def _set_ui_context():
                         self.app._qml_ui_context_page = page
@@ -16672,6 +18483,94 @@ class BridgeHost:
                         self.app._test_ai_hearing()
                     self.app.after(0, _run_hearing_check_when_idle)
                     self.app._native_set_status("Transcription test started // one-click capture // PTT is not required // nothing executes.")
+                elif command == "haptics_level":
+                    try:
+                        import haptics as _haptics
+                        lvl = _haptics.set_level(str(item.get("level") or ""))
+                        _haptics.preview(lvl)                 # v151: feel the level you picked
+                        self.app._native_set_status(f"Vest vibration // {lvl}")
+                        self.app._native_command_log(f"HAPTICS level | {lvl}")
+                    except Exception as exc:
+                        self.app._native_set_status(f"Vest vibration // could not change: {exc}")
+                elif command == "haptics_probe":                 # v171: Setup > DEVICES status line
+                    try:
+                        import haptics as _haptics
+                        _haptics.probe_async()
+                    except Exception:
+                        pass
+                elif command == "haptics_strength":
+                    try:
+                        import haptics as _haptics
+                        v = _haptics.set_strength(item.get("strength"))
+                        _haptics.preview("STRENGTH")              # feel the new strength
+                        self.app._native_set_status(f"Vest strength // {v}%")
+                        self.app._native_command_log(f"HAPTICS strength | {v}%")
+                    except Exception as exc:
+                        self.app._native_set_status(f"Vest strength // could not change: {exc}")
+                elif command == "haptics_enabled":
+                    try:
+                        import haptics as _haptics
+                        on = _haptics.set_enabled(str(item.get("on") or ""))
+                        self.app._native_set_status(f"Vest // {'ON' if on else 'OFF'}")
+                        self.app._native_command_log(f"HAPTICS vest | {'ON' if on else 'OFF'}")
+                        if on:
+                            _haptics.preview(_haptics.get_level())
+                    except Exception as exc:
+                        self.app._native_set_status(f"Vest // could not change: {exc}")
+                elif command == "haptics_sens":
+                    try:
+                        import haptics as _haptics
+                        v = _haptics.set_sensitivity(item.get("sens"))
+                        self.app._native_set_status(f"Vest sound sensitivity // {v}")
+                        self.app._native_command_log(f"HAPTICS sens | {v}")
+                    except Exception as exc:
+                        self.app._native_set_status(f"Vest sound sensitivity // could not change: {exc}")
+                elif command == "haptics_sound":
+                    try:
+                        import haptics as _haptics
+                        m = _haptics.set_sound_mode(str(item.get("mode") or ""))
+                        self.app._native_set_status(f"Vest sound // {m}")
+                        self.app._native_command_log(f"HAPTICS sound | {m}")
+
+                        def _report(app_ref=self.app):
+                            time.sleep(2.5)
+                            try:
+                                app_ref._native_command_log(f"HAPTICS sound status | {_haptics._sound.get('status')} | {_haptics._sound.get('device')} | {_haptics._sound.get('balance', '')}")
+                            except Exception:
+                                pass
+                        if m != "OFF":
+                            threading.Thread(target=_report, daemon=True).start()
+                    except Exception as exc:
+                        self.app._native_set_status(f"Vest sound // could not change: {exc}")
+                elif command == "haptics_test":
+                    # v139: bHaptics vest test through bHaptics Player (optional; nothing needed if absent)
+                    try:
+                        import haptics as _haptics
+                    except Exception:
+                        _haptics = None
+                    app_ref = self.app
+
+                    def _vest_done(res, app_ref=app_ref):
+                        if res.get("ok"):
+                            msg = "Vest test played // bHaptics Player // front, back, sides, three pulses."
+                        elif res.get("reason") == "no_vest":
+                            msg = "Vest test // bHaptics Player is running but no bHaptics device is connected. Pair it in the Player."
+                        elif res.get("reason") == "player":
+                            msg = "Vest test // bHaptics Player not found. Start bHaptics Player and pair your vest."
+                        else:
+                            msg = "Vest test // could not finish: " + str(res.get("detail") or "")[:80]
+                        try:
+                            app_ref._native_command_log(f"HAPTICS vest test | {res}")
+                            app_ref.after(0, lambda: app_ref._native_set_status(msg))
+                        except Exception:
+                            pass
+
+                    if _haptics is None:
+                        self.app._native_set_status("Vest test // haptics module missing.")
+                    elif _haptics.vest_test_async(_vest_done):
+                        self.app._native_set_status("Vest test // sending to bHaptics Player...")
+                    else:
+                        self.app._native_set_status("Vest test already running.")
                 elif command == "voice_test":
                     if self.app._wizard_runtime_paused():
                         self.app.after(0, self.app._wizard_voice_test)
@@ -16827,16 +18726,37 @@ class BridgeHost:
                     field = str(item.get("field") or "").strip().lower()
                     value = item.get("value")
                     try:
-                        if field == "name":
+                        if field == "kokoro_install":
+                            # v113 installer window: download only; the pilot picks the engine afterwards
+                            if _KOKORO.state() in ("NEEDS DOWNLOAD", "FAILED", "NO PACKAGE"):
+                                _KOKORO.start_download(on_done=lambda ok: ok and self.app.voice_engine.warm_kokoro_async())
+                            self.app._native_set_status(f"Kokoro // {_KOKORO.status_text()}")
+                            continue
+                        if field == "preview":
+                            # v113: hear a Kokoro voice once, with your pitch and character, without changing settings
+                            name = str(value or "").strip().upper()
+                            if name not in KOKORO_VOICES:
+                                raise ValueError("voice unavailable")
+                            if _KOKORO.state() != "READY":
+                                raise ValueError("Kokoro isn't installed yet")
+                            if not self.app.voice_engine.say_preview(f"This is {name.title()}. Systems online, Commander.", "KOKORO", name):
+                                self.app._native_set_status("Voice preview // one already playing")
+                            continue
+                        if field == "engine":
+                            self._voice_switch_engine(value)
+                        elif field == "name":
                             name = str(value or "").strip()
                             engine = str(self.app.voice_engine_mode_var.get() or "AUTO").upper()
                             if engine in ("AUTO", "SUPERTONIC"):
                                 valid = list(legacy.VoiceSpeechWorker.SUPER_VOICES)
+                            elif engine == "KOKORO":
+                                valid = list(KOKORO_VOICES)
                             else:
                                 valid = list(self.app.voice_engine.windows_voice_names()) or ["System Default"]
                             if name not in valid:
                                 raise ValueError("voice unavailable")
                             self.app.voice_name_var.set(name)
+                            self._voice_remember(engine, name)
                         elif field == "pitch":
                             value = str(value or "NORMAL").strip().upper()
                             if value not in legacy.VoiceSpeechWorker.PITCH_PRESETS:
@@ -16995,23 +18915,29 @@ class BridgeHost:
                                 self._supporter_checks = int(getattr(self, "_supporter_checks", 0)) + 1
                                 if not value:
                                     self._supporter_error = ""
-                                    self.setup_overrides[name] = ""; self._save_setup_overrides()
+                                    self.setup_overrides[name] = ""
+                                    _supporter_log_add(self.setup_overrides, "REMOVED", value, {})
+                                    self._save_setup_overrides()
                                 else:
                                     got = _supporter_codes.read_code(value)
                                     if got.get("ok"):
                                         self._supporter_error = ""
-                                        self.setup_overrides[name] = value; self._save_setup_overrides()
+                                        self.setup_overrides[name] = value
+                                        _supporter_log_add(self.setup_overrides, "ACCEPTED", value, got)
+                                        self._save_setup_overrides()
                                         print(f"[SUPPORTER] code accepted // {got.get('tierName')} {got.get('year')} // serial {got.get('serial')}", flush=True)
                                     else:
                                         self._supporter_error = str(got.get("reason") or "That code didn't work.")
-                                        print("[SUPPORTER] code refused", flush=True)
+                                        _supporter_log_add(self.setup_overrides, "REFUSED", value, got)
+                                        self._save_setup_overrides()
+                                        print(f"[SUPPORTER] code refused // {self._supporter_error}", flush=True)
                             elif name in ("debrief_on_start", "powerplay_callouts", "mission_voice", "patch_voice", "dock_boost"):
                                 self.setup_overrides[name] = bool(value); self._save_setup_overrides()
                                 if name == "dock_boost":
                                     self.app._qml_dock_boost = bool(value)
                             elif name == "mining_wanted":
                                 self.setup_overrides[name] = list(value); self._save_setup_overrides()
-                            elif name in ("collector_group", "collector_fire", "trade_pad", "trade_stations"):
+                            elif name in ("collector_group", "collector_fire", "trade_pad", "trade_stations", "auto_honk", "honk_group", "honk_fire"):
                                 self.setup_overrides[name] = str(value); self._save_setup_overrides()
                             elif name == "collector_confirmed":
                                 self.setup_overrides[name] = bool(value); self._save_setup_overrides()
@@ -17429,6 +19355,10 @@ class BridgeHost:
                     self.app.after(0, _clear_rules)
                 elif command == "nav_plot":
                     destination = str(item.get("destination") or "").strip()
+                    # v146: remember which station and why, so "Route plotted" can name it
+                    self.app._qml_plot_ctx = ({"system": destination, "station": str(item.get("station") or "").strip(),
+                                               "purpose": str(item.get("purpose") or "").strip(), "t": time.monotonic()}
+                                              if item.get("station") else None)
                     self.app.nav_destination_var.set(destination)
                     self.app.nav_log(f"QML route request: {destination}")
                     self.app.nav_portable_route_current()
@@ -17476,6 +19406,8 @@ class BridgeHost:
                         need = 0
                     if commodity:
                         self._run_colony_supply_search(commodity, need)
+                elif command == "colony_deliver":
+                    self.app.start_colony_deliver()
                 elif command == "colonization_find_supply":
                     commodity = str(item.get("commodity") or "").strip()
                     try:

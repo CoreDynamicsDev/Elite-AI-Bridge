@@ -109,10 +109,10 @@ Item {
     onVisibleChanged: if (!visible) { notesOpen = false; supOpen = false }
 
     component Caption: Text {
-        color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(8, 13 * st.s); font.letterSpacing: 3 * st.s
+        color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(12, 13 * st.s); font.letterSpacing: 3 * st.s
     }
     component Blurb: Text {
-        color: Theme.plateText; opacity: 0.85; font.family: Theme.labelFont; font.pixelSize: Math.max(10, 16 * st.s); wrapMode: Text.WordWrap; lineHeight: 1.1
+        color: Theme.plateText; opacity: 0.85; font.family: Theme.labelFont; font.pixelSize: Math.max(Theme.minNote, 16 * st.s); wrapMode: Text.WordWrap; lineHeight: 1.1
     }
 
     // ================================================================= CHECKLIST
@@ -132,7 +132,7 @@ Item {
             pad: 12 * st.s
             readonly property real iw: width - pad * 2
             readonly property real ih: height - pad * 2
-            readonly property real fs: Math.max(12, Math.min(24 * st.s, ih / 26))
+            readonly property real fs: Math.max(Theme.minCrt, Math.min(24 * st.s, ih / 26))
             Text {
                 x: 16 * st.s; y: 10 * st.s
                 text: st.checking ? "CHECKING..." : (st.nBad === 0 ? "ALL GOOD" : st.nBad + " NEED" + (st.nBad === 1 ? "S" : "") + " FIXING")
@@ -142,7 +142,7 @@ Item {
             Text {
                 anchors.right: parent.right; anchors.rightMargin: 16 * st.s; y: 16 * st.s
                 text: st.nOk + " READY // " + st.nWait + " WAITING // " + st.nBad + " TO FIX" + (st.lastCheck !== "" ? " // CHECKED " + st.lastCheck : "")
-                color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: cBezel.fs * 0.8
+                color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, cBezel.fs * 0.8)
             }
             Column {
                 id: rowsCol
@@ -174,7 +174,7 @@ Item {
                             x: cBezel.fs * 1.3; y: parent.height * 0.12 + cBezel.fs * 1.05
                             width: parent.width - x - (fixKey.visible ? fixKey.width + 16 * st.s : 0); elide: Text.ElideRight
                             text: (modelData.kind !== "ok" && modelData.hint !== "") ? modelData.hint : String(modelData.detail).toUpperCase()
-                            color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: cBezel.fs * 0.72
+                            color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, cBezel.fs * 0.72)
                         }
                         LitButton {
                             id: fixKey
@@ -231,7 +231,7 @@ Item {
                     id: nameInput
                     anchors.fill: parent; anchors.margins: 12 * st.s
                     verticalAlignment: TextInput.AlignVCenter
-                    color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: Math.max(14, 26 * st.s)
+                    color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: Theme.crt(26)
                     selectByMouse: true; maximumLength: 40
                     property string saved: String(bridge.setupCommanderAddress || "")
                     onSavedChanged: if (!activeFocus) text = saved
@@ -269,7 +269,7 @@ Item {
                     id: wizLabel
                     anchors.verticalCenter: parent.verticalCenter; width: parent.width - wizRocker.width - 14 * st.s; wrapMode: Text.WordWrap
                     text: "SHOW THE SETUP WIZARD WHEN THE BRIDGE STARTS"
-                    color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(9, 14 * st.s); font.letterSpacing: 2 * st.s
+                    color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(Theme.minNote, 14 * st.s); font.letterSpacing: 2 * st.s
                 }
                 OnOffPair {
                     id: wizRocker
@@ -288,7 +288,7 @@ Item {
             width: parent.width; height: sideCol.hU
             screwSize: 13 * st.s
             readonly property bool avail: bridge.updateAvailable
-            readonly property real fs: Math.max(11, Math.min(20 * st.s, height / 13))
+            readonly property real fs: Math.max(Theme.minCrt, Math.min(20 * st.s, height / 13))
             Dymo { id: verTape; x: 26 * st.s; y: 14 * st.s; text: "BRIDGE VERSION // " + bridge.appVersion }
             Lamp { visible: updPlate.avail; lit: "a"; breathe: true; width: 20 * st.s; height: width
                    x: verTape.x + verTape.width + 14 * st.s; y: verTape.y + (verTape.height - height) / 2 }
@@ -299,7 +299,7 @@ Item {
                     id: updLabel
                     anchors.verticalCenter: parent.verticalCenter
                     text: "CHECK FOR UPDATES"
-                    color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(9, 14 * st.s); font.letterSpacing: 2 * st.s
+                    color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(Theme.minNote, 14 * st.s); font.letterSpacing: 2 * st.s
                 }
                 OnOffPair {
                     id: updRocker
@@ -334,7 +334,7 @@ Item {
                               ? (bridge.updateNotes !== "" ? "WHAT'S NEW\n" + String(bridge.updateNotes) : "WHAT'S NEW IS ON THE RELEASE PAGE.")
                               : "EACH TIME IT STARTS, AND EVERY 6 HOURS WHILE OPEN, THE BRIDGE ASKS GITHUB IF THERE IS A NEWER VERSION. IT NEVER DOWNLOADS OR INSTALLS ANYTHING BY ITSELF."
                         color: updPlate.avail ? Theme.phosphor : Theme.dimText
-                        font.family: Theme.crtFont; font.pixelSize: updPlate.fs * 0.95
+                        font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, updPlate.fs * 0.95)
                     }
                     WheelArea3 { target: notesFlick; lineH: notesText.font.pixelSize }
                 }
@@ -385,14 +385,16 @@ Item {
                 title: "RESET COUNTERS"
                 onActivated: { bridge.requestCommand("ai_usage_reset"); st.notice("COUNTERS RESET", "YOUR API KEY AND SETTINGS ARE UNCHANGED", "ok") }
             }
-            Blurb { x: 26 * st.s; y: 60 * st.s; width: parent.width - 52 * st.s
+            // v123: short plate -> the note goes so the numbers fit
+            Blurb { id: uBlurb; x: 26 * st.s; y: 60 * st.s; width: parent.width - 52 * st.s
+                    visible: parent.height - (y + height + 34 * st.s) >= Theme.minCrt * 2.3 + 20 * st.s
                     text: "An estimate from the Bridge's own count. Your OpenAI account shows the real bill." }
             Bezel {
                 id: uBezel
-                x: 16 * st.s; y: 100 * st.s
-                width: parent.width - 32 * st.s; height: parent.height - 126 * st.s
+                x: 16 * st.s; y: uBlurb.visible ? uBlurb.y + uBlurb.height + 8 * st.s : 58 * st.s
+                width: parent.width - 32 * st.s; height: parent.height - y - 16 * st.s
                 pad: 10 * st.s
-                readonly property real fs: Math.max(11, Math.min(22 * st.s, (height - 2 * pad) / 2.4))
+                readonly property real fs: Math.max(Theme.minCrt, Math.min(22 * st.s, (height - 2 * pad) / 2.4))
                 Grid {
                     x: 14 * st.s; anchors.verticalCenter: parent.verticalCenter
                     columns: 4; columnSpacing: 16 * st.s; rowSpacing: uBezel.fs * 0.35
@@ -406,8 +408,10 @@ Item {
                         ]
                         Column {
                             width: parent.cw
-                            Text { text: modelData.label; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: uBezel.fs * 0.75 }
-                            Text { width: parent.width; elide: Text.ElideRight; text: modelData.value; color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: uBezel.fs * 1.15 }
+                            Text { id: uLab; width: parent.width - 8 * st.s; elide: Text.ElideRight; text: modelData.label; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, uBezel.fs * 0.75) }
+                            // v123: value shrinks to what's left under the label, never below the floor
+                            Text { width: parent.width; elide: Text.ElideRight; text: modelData.value; color: Theme.ok; font.family: Theme.crtFont
+                                   font.pixelSize: Math.max(Theme.minCrt, Math.min(uBezel.fs * 1.15, (uBezel.height - uBezel.pad * 2 - uLab.height) / 1.25)) }
                         }
                     }
                 }
@@ -539,7 +543,7 @@ Item {
                         // release notes are markdown: drop heading marks and bold stars for reading
                         text: String(bridge.updateNotes || "").replace(/^#+\s*/gm, "").replace(/\*\*/g, "").replace(/\n{3,}/g, "\n\n")
                         color: Theme.phosphor; lineHeight: 1.15
-                        font.family: Theme.crtFont; font.pixelSize: Math.max(16, 32 * st.s)
+                        font.family: Theme.crtFont; font.pixelSize: Theme.crt(32, 26)
                     }
                     WheelArea3 { target: bigFlick; lineH: bigText.font.pixelSize * 1.15 }
                 }

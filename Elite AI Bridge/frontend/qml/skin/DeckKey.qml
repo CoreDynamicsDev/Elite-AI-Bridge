@@ -21,6 +21,7 @@ Item {
     property bool hazard: false                // CANCEL only
     property string lampOverride: "-"          // "-" = lamp follows keyState; otherwise g / a / r / w / ""
     property bool lampBreathe: false
+    property real textBoost: 1.0               // v115: short stacked keys (simple screen NEXT ITEM / NEXT STOP)
     readonly property real holdProgress: area.holdProgress   // preset keys: 0..1 while held
     signal activated()
     signal denied(string reason)
@@ -36,7 +37,10 @@ Item {
         grey:    ["#a3a198", "#878579", "#75736a", "#4b4a43", "#1b1a17"],
         red:     ["#bf4234", "#a3312a", "#8a2721", "#5a1914", "#f3e6d8"]
     })
-    readonly property var c: capColors[cap] || capColors.cream
+    // v116 ("all keys everywhere are supposed to be lit when available and dark when not"):
+    // the grey cap read as switched off even when the key worked, so grey keys wear cream now.
+    // Dim + lamp off is the only "can't use this" look.
+    readonly property var c: capColors[cap === "grey" ? "cream" : cap] || capColors.cream
     readonly property bool dimmed: keyState === "unavailable"
     readonly property real travel: 9 * u
 
@@ -82,10 +86,10 @@ Item {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: key.width - 22 * key.u; height: font.pixelSize * 1.25
                 horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                fontSizeMode: Text.HorizontalFit; minimumPixelSize: Math.max(9, 14 * key.u)
+                fontSizeMode: Text.HorizontalFit; minimumPixelSize: Math.max(9, 14 * key.u * key.textBoost)
                 text: key.title.toUpperCase()
                 font.family: Theme.labelFont; font.weight: Font.Bold
-                font.pixelSize: (key.title.length > 12 ? 22 : (key.title.length > 8 ? 26 : 30)) * key.u
+                font.pixelSize: (key.title.length > 12 ? 22 : (key.title.length > 8 ? 26 : 30)) * key.u * key.textBoost
                 font.letterSpacing: (key.width < 250 * key.u ? 2 : 3) * key.u
                 color: key.c[4]
             }
@@ -94,10 +98,10 @@ Item {
                 visible: text !== ""
                 width: key.width - 20 * key.u; height: font.pixelSize * 1.3
                 horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
-                fontSizeMode: Text.HorizontalFit; minimumPixelSize: Math.max(8, 10 * key.u)
+                fontSizeMode: Text.HorizontalFit; minimumPixelSize: Math.max(8, 10 * key.u * key.textBoost)
                 text: (key.keyState === "empty" ? "EMPTY // HOLD TO SAVE" : key.legend).toUpperCase()
                 font.family: Theme.labelFont; font.weight: Font.Medium
-                font.pixelSize: 13 * key.u; font.letterSpacing: (key.width < 250 * key.u ? 1.5 : 2.5) * key.u
+                font.pixelSize: 13 * key.u * key.textBoost * (key.textBoost > 1 ? 1.15 : 1); font.letterSpacing: (key.width < 250 * key.u ? 1.5 : 2.5) * key.u
                 color: key.c[4]; opacity: 0.75
             }
         }
@@ -119,7 +123,8 @@ Item {
                 height: parent.height; radius: 2; color: "#d98a12"
             }
         }
-        Rectangle { anchors.fill: parent; radius: 7 * key.u; color: "black"; opacity: key.dimmed ? 0.24 : 0 }
+        // v116: darker, so "can't use this right now" reads at a glance now every working key is cream
+        Rectangle { anchors.fill: parent; radius: 7 * key.u; color: "black"; opacity: key.dimmed ? 0.5 : 0 }
     }
 
     PressArea {

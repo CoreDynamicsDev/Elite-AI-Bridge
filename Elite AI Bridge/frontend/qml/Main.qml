@@ -52,8 +52,8 @@ Window {
     readonly property real m: Math.max(10, 20*scaleUnit)
     readonly property real gap: Math.max(8, 14*scaleUnit)
     readonly property real navW: Math.max(250, 338*scaleUnit)
-    readonly property real topH: Math.max(110, 145*scaleUnit)
-    readonly property real infoH: Math.max(100, 122*scaleUnit)
+    readonly property real topH: Math.max(80, 130*scaleUnit)      // v124: was max(110, 145): the floor wasted height below 1440
+    readonly property real infoH: Math.max(64, 90*scaleUnit)       // v124: was max(100, 122): one line of text per box
 
     property color green: "#2aff80"
     property color green2: "#00ff66"
@@ -66,6 +66,7 @@ Window {
     property int currentPage: 0 // LIVE is always the startup/default page
     property int previousPage: 0
     property bool introManualOpen: false
+    property bool kokoroInstallerOpen: false   // v113: Setup > VOICE & AI mini installer for the Kokoro voices
     property bool introSessionDismissed: false
     property int introStep: 0
     property bool introDontShowAgain: false
@@ -149,7 +150,7 @@ Window {
         lastUiPageHintSerial = serial
         if (introVisible) return
         var page = Number(bridge.uiPageHint)
-        if (page < 0 || page === 12 || page > 17) return
+        if (page < 0 || page === 12 || page > 18) return
         currentPage = page
         var workspace = String(bridge.uiWorkspaceHint || "").toLowerCase()
         if (page === 2) {
@@ -181,6 +182,7 @@ Window {
         if (page === 10) return "SETUP > CONTROLS"
         if (page === 11) return "SETUP > AUTOMATION"
         if (page === 17) return "SETUP > ANY SCREEN"
+        if (page === 18) return "SETUP > DEVICES"
         var names = ["FLIGHT DECK","NAVIGATION","COMBAT","TRADE","COLONIZATION","COMMANDER","SETUP","SETUP","SETUP","SETUP","SETUP"]
         return (page >= 0 && page < names.length) ? names[page] : "FLIGHT DECK"
     }
@@ -191,16 +193,6 @@ Window {
         return "main"
     }
 
-    function currentUiContextLabel() {
-        var base = uiPageName(currentPage)
-        var ws = currentWorkspaceKey()
-        if (ws === "res_finder") return base + " > RES FINDER"
-        if (ws === "tactical") return base + " > TACTICAL"
-        if (ws === "best_trade") return base + " > BEST TRADE"
-        if (ws === "route_finder") return base + " > ROUTE FINDER"
-        if (ws === "loop_setup" || ws === "trade_loop") return base + " > TRADE LOOP"
-        return base
-    }
 
     function publishUiContext() {
         if (bridge && bridge.connected) bridge.setUiContext(currentPage, currentWorkspaceKey())
@@ -230,20 +222,7 @@ Window {
         firstOrientationPageTimer.restart()
     }
 
-    function pauseFirstOrientation() {
-        if (!firstOrientationActive || firstOrientationPaused) return
-        firstOrientationResumeStep = Math.max(0, Number(bridge.pageHelpStep || 0))
-        firstOrientationPaused = true
-        bridge.stopPageHelp()
-        bridge.playUiCue("nav")
-    }
 
-    function resumeFirstOrientation() {
-        if (!firstOrientationActive || !firstOrientationPaused) return
-        firstOrientationPaused = false
-        firstOrientationPageTimer.restart()
-        bridge.playUiCue("confirm")
-    }
 
     function stopFirstOrientation() {
         if (!firstOrientationActive) return
@@ -386,23 +365,8 @@ Window {
         return 0
     }
 
-    function wizardNextPhysicalStep(step) {
-        var pos = root.wizardStepPosition(step)
-        if (pos >= root.wizardSteps.length-1) return step
-        return Number(root.wizardSteps[pos+1].step)
-    }
 
-    function wizardPreviousPhysicalStep(step) {
-        var pos = root.wizardStepPosition(step)
-        if (pos <= 0) return step
-        return Number(root.wizardSteps[pos-1].step)
-    }
 
-    function selectWizardPath(path) {
-        // Selection is intentionally local. Choosing a card must not interrupt the
-        // opening voice briefing or change the active Bridge mode. NEXT commits it.
-        root.wizardPath = path
-    }
 
     function requestBridgeExit() {
         root.closeAuthorized = true
@@ -431,15 +395,6 @@ Window {
         bridge.playUiCue("confirm")
     }
 
-    function switchWizardToCore() {
-        root.wizardUpgradeOnly = false
-        root.wizardPath = "CORE"
-        bridge.setSetupValue("bridge_mode", "CORE")
-        root.introApiKeyDraft = ""
-        root.introStep = 0
-        root.wizardBackendStep = 0
-        root.narrateWizardPage(0)
-    }
 
     // help page 12 is Flight Deck's own tour (page 0 is the module overview the full tour uses)
     function helpPageIsHere(p) { return p === currentPage || (p === 12 && currentPage === 0) }
@@ -473,6 +428,7 @@ Window {
         if (page === 8) return step === 0 ? setupStatusPage.checkTarget : (step === 1 ? setupStatusPage.sideTarget : setupStatusPage.deckTarget)
         if (page === 11) return step === 0 ? setupAutomationPage.dockTarget : (step === 1 ? setupAutomationPage.combatTarget : (step === 2 ? setupAutomationPage.aiTarget : setupAutomationPage.deckTarget))
         if (page === 9) return step === 0 ? setupDisplayPage.windowTarget : (step === 1 ? setupDisplayPage.fxTarget : (step === 2 ? setupDisplayPage.overlayTarget : setupDisplayPage.deckTarget))
+        if (page === 18) return [setupDevicesPage.vestTarget, setupDevicesPage.aboutTarget, setupDevicesPage.deckTarget][Math.max(0, Math.min(2, step))]
         if (page === 17) return [setupAnyScreenPage.screenTarget, setupAnyScreenPage.devicesTarget, setupAnyScreenPage.deckTarget][Math.max(0, Math.min(2, step))]
         if (page === 16) return [patchesPage.listTarget, patchesPage.cardTarget, patchesPage.deckTarget][Math.max(0, Math.min(2, step))]
         if (page === 15) return [missionsPage.lampsTarget, missionsPage.listTarget, missionsPage.cardTarget, missionsPage.sessionTarget, missionsPage.deckTarget][Math.max(0, Math.min(4, step))]
@@ -795,13 +751,6 @@ Window {
         return n.toLocaleString(Qt.locale("en_US"), 'f', 0)
     }
 
-    function listIndexOf(list, value) {
-        if (!list) return 0
-        for (var i = 0; i < list.length; i++) {
-            if (String(list[i]) === String(value)) return i
-        }
-        return 0
-    }
 
     // Retro chassis (build step 3): painted housing, shared header, module column and
     // identity strip, all built from the shared skin parts in qml/skin.
@@ -937,6 +886,9 @@ Window {
         onNotice: (title, detail, level) => root.showDeckNotice(title, detail, level)
     }
 
+    // v116: the full-window Colony SIMPLE screen is gone; its big line is the NEXT STEP screen on the
+    // Colony page ("a user will get stuck and think those buttons don't work").
+
 
     // MINING (page 13): prospector verdicts, this run, hold + kit, where to sell, rings. Surface later.
     Mining {
@@ -973,7 +925,6 @@ Window {
         onDenied: (title, reason) => root.showDeckNotice(title, reason)
         onNotice: (title, detail, level) => root.showDeckNotice(title, detail, level)
     }
-    function openSupporterCode() { currentPage = 8; setupStatusPage.supOpen = true }
     // 2.0.8: a new achievement patch. The notice always shows; the sound follows Setup >
     // Automation > PATCH EARNED (the backend says it on Balanced and Talkative).
     property int patchSerialSeen: -1
@@ -1022,7 +973,7 @@ Window {
     // intact so existing automation and AI routing do not need to change.
     Plate {
         id: setupSectionTabs
-        visible: root.currentPage === 6 || root.currentPage === 7 || root.currentPage === 8 || root.currentPage === 9 || root.currentPage === 10 || root.currentPage === 11 || root.currentPage === 17
+        visible: root.currentPage === 6 || root.currentPage === 7 || root.currentPage === 8 || root.currentPage === 9 || root.currentPage === 10 || root.currentPage === 11 || root.currentPage === 17 || root.currentPage === 18
         x: identity.x; y: identity.y+identity.height+root.gap
         width: identity.width; height: 88*root.scaleUnit
         screwSize: 11*root.scaleUnit
@@ -1039,9 +990,9 @@ Window {
                 // tasks in the order a new player meets them (setup-plan.md); v102: ANY SCREEN is its own tab
                 model: [["STATUS", "START HERE", 8], ["VOICE & AI", "TALK + ASSIST", 6], ["CONTROLS", "KEYS + PTT", 10],
                         ["SOUND", "SPEAKERS + MIC", 7], ["AUTOMATION", "DONE FOR YOU", 11], ["DISPLAY", "SCREEN + OVERLAY", 9],
-                        ["ANY SCREEN", "TABLET + PHONE", 17]]
+                        ["DEVICES", "VEST + MORE", 18], ["ANY SCREEN", "TABLET + PHONE", 17]]   // v171: DEVICES
                 LitButton {
-                    width: (parent.width - parent.spacing*6)/7; height: parent.height
+                    width: (parent.width - parent.spacing*7)/8; height: parent.height
                     fitTitle: true
                     title: modelData[0]; sub: modelData[1]
                     on: root.currentPage === modelData[2]
@@ -1230,6 +1181,20 @@ Window {
         }
     }
 
+    // SETUP > DEVICES (page 18, v171): bHaptics TactSuit now, other outside devices later.
+    SetupDevices {
+        id: setupDevicesPage
+        objectName: "setupDevicesPage"
+        visible: root.currentPage === 18
+        x: identity.x
+        y: setupSectionTabs.y + setupSectionTabs.height + root.gap
+        width: identity.width
+        height: root.height - y - root.m
+        app: root
+        onDenied: (title, reason) => root.showDeckNotice(title, reason)
+        onNotice: (title, detail, level) => root.showDeckNotice(title, detail, level)
+    }
+
     // SETUP > ANY SCREEN (page 17, v102): the command deck on other devices. Was a panel on Display.
     AnyScreenPanel {
         id: setupAnyScreenPage
@@ -1403,6 +1368,18 @@ Window {
 
     // FIRST-RUN GUIDED SETUP v2 (shell/SetupWizard.qml). Overlays the cockpit; reopened
     // from SETUP > STATUS (SETUP WIZARD) and SETUP > VOICE & AI (AI add-on only).
+    // v113: Kokoro voice engine mini installer. Over pages, page help, holiday decor and the
+    // orientation notice; under the setup wizard and the escape frame.
+    KokoroInstaller {
+        id: kokoroInstaller
+        objectName: "kokoroInstaller"
+        anchors.fill: parent
+        z: 4500
+        visible: root.kokoroInstallerOpen && !root.introVisible
+        focus: visible
+        app: root
+    }
+
     SetupWizard {
         id: firstRunSetupOverlay
         anchors.fill: parent

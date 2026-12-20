@@ -1,5 +1,5 @@
 #define MyAppName "Elite AI Bridge"
-#define MyAppVersion "2.1.0"
+#define MyAppVersion "2.1.1"
 #define MyAppPublisher "Elite AI Bridge"
 #define MyAppURL "https://ko-fi.com/eliteaibridge"
 ; 2.0.0: shortcuts run the runtime's own pythonw.exe (signed by the Python Software Foundation)
@@ -22,7 +22,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=Output
-OutputBaseFilename=Elite_AI_Bridge_Setup_2.1.0
+OutputBaseFilename=Elite_AI_Bridge_Setup_2.1.1
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
@@ -42,7 +42,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
 ; The tested 2.0.0 payload is installed intact. The .venv is created after file copy.
-Source: "Elite AI Bridge\*"; DestDir: "{app}"; Excludes: "__pycache__,*.pyc,Launch_Elite_AI_Bridge.vbs,Elite AI Bridge.exe,main-1.py,Camera.qml,asteroid_atlas.png"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "Elite AI Bridge\*"; DestDir: "{app}"; Excludes: "__pycache__,*.pyc,Launch_Elite_AI_Bridge.vbs,Elite AI Bridge.exe,main-1.py,Camera.qml,ColonySimple.qml,splash_preview.py,asteroid_atlas.png,INSTALL_KOKORO_LAB.bat,TEST_KOKORO_INSTALLER.bat,TEST_VOICE_MIRROR.bat,README_LAB.txt"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "requirements.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Dirs]
@@ -70,6 +70,21 @@ Filename: "{#RuntimePythonW}"; Parameters: """{app}\frontend\main.py"""; Working
 ; older launchers (1.x .vbs, and the test EXE), replaced by shortcuts to pythonw.exe
 Type: files; Name: "{app}\Launch_Elite_AI_Bridge.vbs"
 Type: files; Name: "{app}\Elite AI Bridge.exe"
+; 2.1.1: clear the program files of the old version before the new ones are copied, so files a newer
+; version no longer has (renamed or removed pages, old Bindings from 1.x, stale __pycache__) don't linger.
+; Only the program folder is touched. Settings, logs, voices, caches and the runtime all live in
+; %LOCALAPPDATA%\EliteAIBridge and are kept.
+Type: filesandordirs; Name: "{app}\backend"
+Type: filesandordirs; Name: "{app}\frontend"
+Type: filesandordirs; Name: "{app}\docs"
+Type: filesandordirs; Name: "{app}\assets"
+Type: filesandordirs; Name: "{app}\branding"
+Type: filesandordirs; Name: "{app}\.venv"
+Type: files; Name: "{app}\*.py"
+Type: files; Name: "{app}\*.bat"
+Type: files; Name: "{app}\*.ps1"
+Type: files; Name: "{app}\*.txt"
+Type: files; Name: "{app}\*.md"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\.venv"

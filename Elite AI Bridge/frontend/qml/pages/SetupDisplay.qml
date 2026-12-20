@@ -31,7 +31,7 @@ Item {
     readonly property int screenCount: Math.max(1, Number(bridge.monitorCount) || 1)
 
     component Blurb: Text {
-        color: Theme.plateText; opacity: 0.85; font.family: Theme.labelFont; font.pixelSize: Math.max(10, 16 * dp.s); wrapMode: Text.WordWrap; lineHeight: 1.1
+        color: Theme.plateText; opacity: 0.85; font.family: Theme.labelFont; font.pixelSize: Math.max(Theme.minNote, 16 * dp.s); wrapMode: Text.WordWrap; lineHeight: 1.1
     }
     // one setting: name, one plain line, a control on the right
     component Row2: Item {
@@ -45,8 +45,11 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width - slot.width - 20 * dp.s
             spacing: 3 * dp.s
-            Text { text: r2.name; color: Theme.plateText; font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(11, 19 * dp.s); font.letterSpacing: 2 * dp.s }
-            Text { width: parent.width; wrapMode: Text.WordWrap; text: r2.line; visible: text !== ""; color: Theme.plateText; opacity: 0.7; font.family: Theme.labelFont; font.pixelSize: Math.max(9, 14 * dp.s) }
+            Text { id: r2Name; text: r2.name; color: Theme.plateText; font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(12, 19 * dp.s); font.letterSpacing: 2 * dp.s }
+            Text { width: parent.width; wrapMode: Text.WordWrap; text: r2.line
+                   visible: text !== "" && r2.height >= r2Name.height + font.pixelSize * 1.2 + 6 * dp.s
+                   maximumLineCount: Math.max(1, Math.floor((r2.height - r2Name.height - 6 * dp.s) / (font.pixelSize * 1.2))); elide: Text.ElideRight
+                   color: Theme.plateText; opacity: 0.7; font.family: Theme.labelFont; font.pixelSize: Math.max(Theme.minNote, 14 * dp.s) }
         }
         Item { id: slot; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; width: childrenRect.width; height: childrenRect.height }
     }
@@ -64,7 +67,7 @@ Item {
             x: 16 * dp.s; y: wb.y + wb.height + 10 * dp.s
             width: parent.width - 32 * dp.s; height: parent.height - y - 16 * dp.s
             pad: 10 * dp.s
-            readonly property real fs: Math.max(11, Math.min(22 * dp.s, (height - 20 * dp.s) / 5.4))
+            readonly property real fs: Math.max(Theme.minCrt, Math.min(22 * dp.s, (height - 20 * dp.s) / 5.4))
             Column {
                 x: 14 * dp.s; y: 8 * dp.s; width: winBezel.width - 2 * winBezel.pad - 28 * dp.s
                 spacing: 2 * dp.s
@@ -77,7 +80,7 @@ Item {
                     ]
                     Item {
                         width: parent.width; height: winBezel.fs * 1.3
-                        Text { text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: winBezel.fs * 0.8; anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, winBezel.fs * 0.8); anchors.verticalCenter: parent.verticalCenter }
                         Text { anchors.right: parent.right; width: parent.width * 0.62; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight
                                text: String(modelData[1]).toUpperCase(); color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: winBezel.fs; anchors.verticalCenter: parent.verticalCenter }
                     }
@@ -105,7 +108,7 @@ Item {
             Column {
                 width: (pickRow.width - pickRow.spacing) / 2; spacing: 5 * dp.s
                 Text { text: "THEME"; color: Theme.plateText; opacity: 0.8
-                       font.family: Theme.labelFont; font.pixelSize: Math.max(9, 14 * dp.s); font.letterSpacing: 2 * dp.s }
+                       font.family: Theme.labelFont; font.pixelSize: Math.max(Theme.minNote, 14 * dp.s); font.letterSpacing: 2 * dp.s }
                 ListPicker {
                     width: parent.width; height: 42 * dp.s
                     options: Theme.themeMenu
@@ -116,7 +119,7 @@ Item {
             Column {
                 width: (pickRow.width - pickRow.spacing) / 2; spacing: 5 * dp.s
                 Text { text: "HOLIDAYS"; color: Theme.plateText; opacity: 0.8
-                       font.family: Theme.labelFont; font.pixelSize: Math.max(9, 14 * dp.s); font.letterSpacing: 2 * dp.s }
+                       font.family: Theme.labelFont; font.pixelSize: Math.max(Theme.minNote, 14 * dp.s); font.letterSpacing: 2 * dp.s }
                 ListPicker {
                     width: parent.width; height: 42 * dp.s
                     options: HolidayPacks.menu()
@@ -128,13 +131,16 @@ Item {
         Text {
             id: holidayNote
             x: 26 * dp.s; y: pickRow.y + pickRow.height + 6 * dp.s; width: parent.width - 52 * dp.s; elide: Text.ElideRight
+            // v123: short panel -> the faders get this line's room
+            visible: parent.height - (y + height + 14 * dp.s) > 140 * dp.s + crispKey.height + 24 * dp.s
             text: Theme.holiday !== "" ? "ON NOW: " + HolidayPacks.PACKS[Theme.holiday].label + " // ITS COLOURS FOR NOW // PICKING A THEME TURNS HOLIDAYS OFF"
                                        : (String(bridge.holidayMode) === "OFF" ? "HOLIDAYS OFF // SET HOLIDAYS TO ON TO BRING THEM BACK" : "ON // NO HOLIDAY TODAY")
-            color: Theme.plateText; opacity: 0.6; font.family: Theme.labelFont; font.pixelSize: Math.max(8, 12 * dp.s); font.letterSpacing: 1.5 * dp.s
+            color: Theme.plateText; opacity: 0.6; font.family: Theme.labelFont; font.pixelSize: Math.max(12, 12 * dp.s); font.letterSpacing: 1.5 * dp.s
         }
         // the two faders sit side by side (stacked, they ran into each other at 1600x900)
         Row {
-            x: 26 * dp.s; y: holidayNote.y + holidayNote.height + 14 * dp.s
+            id: faderRow
+            x: 26 * dp.s; y: holidayNote.visible ? holidayNote.y + holidayNote.height + 14 * dp.s : pickRow.y + pickRow.height + 10 * dp.s
             width: parent.width - 52 * dp.s
             spacing: 24 * dp.s
             readonly property real fw: (width - spacing) / 2
@@ -165,7 +171,8 @@ Item {
             onActivated: { bridge.setCrtLevel("static", 0, true); bridge.setCrtLevel("screen_fx", 0, true) }
         }
         Text { x: 26 * dp.s; y: parent.height - height - 16 * dp.s; text: "DEFAULT // GREEN // HOLIDAYS OFF // STATIC 50 // SCREEN FX 80"
-               color: Theme.plateText; opacity: 0.6; font.family: Theme.labelFont; font.pixelSize: Math.max(9, 13 * dp.s); font.letterSpacing: 1.5 * dp.s }
+               visible: y > faderRow.y + faderRow.height + 4 * dp.s; width: crispKey.x - x - 12 * dp.s; elide: Text.ElideRight   // v123: only when there's room
+               color: Theme.plateText; opacity: 0.6; font.family: Theme.labelFont; font.pixelSize: Math.max(12, 13 * dp.s); font.letterSpacing: 1.5 * dp.s }
     }
 
     // ================================================================= IN-GAME OVERLAY
@@ -187,10 +194,10 @@ Item {
                 anchors.centerIn: parent; width: parent.width - 20 * dp.s; spacing: 4 * dp.s
                 Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
                        text: "ELITE IS IN FULLSCREEN, SO THE OVERLAY CAN'T SHOW."
-                       color: Theme.bad; font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(10, 15 * dp.s); font.letterSpacing: 1 * dp.s }
+                       color: Theme.bad; font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(Theme.minNote, 15 * dp.s); font.letterSpacing: 1 * dp.s }
                 Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
                        text: "TO FIX IT, IN ELITE: OPTIONS > GRAPHICS > DISPLAY, SET FULLSCREEN TO BORDERLESS (OR WINDOWED). THE OVERLAY COMES BACK BY ITSELF."
-                       color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(9, 14 * dp.s); font.letterSpacing: 0.8 * dp.s }
+                       color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(Theme.minNote, 14 * dp.s); font.letterSpacing: 0.8 * dp.s }
             }
         }
         Column {
@@ -277,7 +284,7 @@ Item {
             }
         }
         Text { x: 26 * dp.s; y: parent.height - height - 16 * dp.s; text: "DEFAULT // OFF // MAIN SCREEN // HUD + CHAT // RIGHT // STANDARD // 75%"
-               color: Theme.plateText; opacity: 0.6; font.family: Theme.labelFont; font.pixelSize: Math.max(9, 13 * dp.s); font.letterSpacing: 1.5 * dp.s }
+               color: Theme.plateText; opacity: 0.6; font.family: Theme.labelFont; font.pixelSize: Math.max(12, 13 * dp.s); font.letterSpacing: 1.5 * dp.s }
     }
 
 

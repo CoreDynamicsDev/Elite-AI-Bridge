@@ -121,7 +121,7 @@ Item {
         screwSize: 11 * cb.s
         Text {
             x: 26 * cb.s; anchors.verticalCenter: parent.verticalCenter
-            text: "VIEW"; color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(8, 13 * cb.s); font.letterSpacing: 3 * cb.s
+            text: "VIEW"; color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(12, 13 * cb.s); font.letterSpacing: 3 * cb.s
         }
         Row {
             id: views
@@ -283,14 +283,14 @@ Item {
                             visible: cb.tPresent && cb.tScan >= 3
                             x: ret.width + 8 * cb.s; y: -height / 2
                             text: "LOCK"; color: Theme.ok
-                            font.family: Theme.crtFont; font.pixelSize: Math.max(12, 24 * cb.s); font.letterSpacing: 2 * cb.s
+                            font.family: Theme.crtFont; font.pixelSize: Theme.crt(24); font.letterSpacing: 2 * cb.s
                         }
                     }
                     // scan progress
                     Row {
                         x: 18 * cb.s; anchors.bottom: parent.bottom; anchors.bottomMargin: 8 * cb.s
                         spacing: 6 * cb.s
-                        Text { text: "SCAN"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(10, 18 * cb.s) }
+                        Text { text: "SCAN"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Theme.crt(18) }
                         Repeater {
                             model: 3
                             Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 12 * cb.s; height: width
@@ -298,14 +298,14 @@ Item {
                         }
                         Text {
                             text: !cb.tPresent ? "" : (cb.tScan >= 3 ? "COMPLETE" : "STAGE " + cb.tScan + " OF 3")
-                            color: cb.tScan >= 3 ? Theme.ok : Theme.info; font.family: Theme.crtFont; font.pixelSize: Math.max(10, 18 * cb.s)
+                            color: cb.tScan >= 3 ? Theme.ok : Theme.info; font.family: Theme.crtFont; font.pixelSize: Theme.crt(18)
                         }
                     }
                     Text {
                         visible: !cb.tPresent
                         anchors.centerIn: parent
                         text: "NO TARGET LOCKED"
-                        color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(14, 32 * cb.s); font.letterSpacing: 3 * cb.s
+                        color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Theme.crt(32, 26); font.letterSpacing: 3 * cb.s
                     }
                 }
 
@@ -315,18 +315,18 @@ Item {
                     x: tBezel.iw * 0.50; y: 14 * cb.s
                     width: tBezel.iw * 0.48
                     spacing: 6 * cb.s
-                    Text { text: "CONTACT"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(10, 18 * cb.s) }
+                    Text { text: "CONTACT"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Theme.crt(18) }
                     Text {
                         width: parent.width; elide: Text.ElideRight
                         text: cb.tPresent ? cb.nice(cb.tShip) : "NO CONTACT"
                         color: cb.tPresent ? Theme.ok : Theme.dimText
-                        font.family: Theme.crtFont; font.pixelSize: Math.max(16, 44 * cb.s); font.letterSpacing: 2 * cb.s
+                        font.family: Theme.crtFont; font.pixelSize: Theme.crt(44, 35); font.letterSpacing: 2 * cb.s
                     }
                     Text {
                         width: parent.width; elide: Text.ElideRight
                         text: cb.tPresent ? cb.nice(cb.tPilot) + "  //  " + cb.nice(cb.tFaction) : "TARGET A SHIP IN ELITE, OR PRESS HIGHEST THREAT"
                         color: cb.tPresent ? Theme.phosphor : Theme.dimText
-                        font.family: Theme.crtFont; font.pixelSize: Math.max(11, 22 * cb.s)
+                        font.family: Theme.crtFont; font.pixelSize: Theme.crt(22)
                     }
                     // LEGAL | BOUNTY (largest) | RANK
                     Row {
@@ -341,12 +341,12 @@ Item {
                             Rectangle {
                                 width: (tdata.width - 16 * cb.s) * modelData[3]; height: parent.height
                                 color: Theme.t("#0a9dffb6"); border.color: index === 1 && cb.tPresent && cb.tBounty !== "-" ? Theme.t("#667dff9c") : Theme.t("#2a9dffb6"); border.width: 1
-                                Text { x: 10 * cb.s; y: 4 * cb.s; text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(9, 16 * cb.s) }
+                                Text { x: 10 * cb.s; y: 4 * cb.s; text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Theme.crt(16) }
                                 Text {
                                     x: 10 * cb.s; anchors.bottom: parent.bottom; anchors.bottomMargin: 4 * cb.s
                                     width: parent.width - 18 * cb.s; height: parent.height * 0.6
                                     verticalAlignment: Text.AlignBottom; elide: Text.ElideRight
-                                    fontSizeMode: Text.HorizontalFit; minimumPixelSize: Math.max(10, 16 * cb.s)
+                                    fontSizeMode: Text.HorizontalFit; minimumPixelSize: Theme.minCrt
                                     text: modelData[1]; color: modelData[1] === "-" ? Theme.dimText : modelData[2]
                                     font.family: Theme.crtFont; font.pixelSize: (index === 1 ? 40 : 26) * cb.s
                                 }
@@ -357,7 +357,7 @@ Item {
                     Item {
                         width: parent.width; height: 34 * cb.s
                         readonly property var tc: cb.threatClass()
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: "THREAT CLASS"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(10, 20 * cb.s) }
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: "THREAT CLASS"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Theme.crt(20) }
                         Row {
                             x: parent.width * 0.36; anchors.verticalCenter: parent.verticalCenter
                             spacing: 4 * cb.s
@@ -368,7 +368,7 @@ Item {
                             }
                         }
                         Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: parent.tc[1]; color: parent.tc[2]
-                               font.family: Theme.crtFont; font.pixelSize: Math.max(12, 26 * cb.s); font.letterSpacing: 2 * cb.s }
+                               font.family: Theme.crtFont; font.pixelSize: Theme.crt(26); font.letterSpacing: 2 * cb.s }
                     }
                     // ENGAGEMENT: time on this target, session bounty odometer, kills
                     Row {
@@ -385,12 +385,12 @@ Item {
                                 color: index === 1 && odo.rolling ? Theme.t("#227dff9c") : Theme.t("#0a9dffb6")
                                 border.color: index === 1 && odo.rolling ? Theme.t("#997dff9c") : Theme.t("#2a9dffb6"); border.width: 1
                                 Behavior on color { ColorAnimation { duration: 400 } }
-                                Text { x: 10 * cb.s; y: 4 * cb.s; text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(9, 16 * cb.s) }
+                                Text { x: 10 * cb.s; y: 4 * cb.s; text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Theme.crt(16) }
                                 Text {
                                     x: 10 * cb.s; anchors.bottom: parent.bottom; anchors.bottomMargin: 4 * cb.s
                                     width: parent.width - 18 * cb.s; height: parent.height * 0.6
                                     verticalAlignment: Text.AlignBottom; elide: Text.ElideRight
-                                    fontSizeMode: Text.HorizontalFit; minimumPixelSize: Math.max(10, 16 * cb.s)
+                                    fontSizeMode: Text.HorizontalFit; minimumPixelSize: Theme.minCrt
                                     text: modelData[1]; color: modelData[2]
                                     font.family: index === 1 ? Theme.counterFont : Theme.crtFont; font.pixelSize: (index === 1 ? 32 : 30) * cb.s
                                 }
@@ -400,9 +400,9 @@ Item {
                     // CONTACTS from the last FIND BEST TARGET sweep
                     Item {
                         width: parent.width; height: 24 * cb.s
-                        Text { anchors.bottom: parent.bottom; text: "CONTACTS // LAST SWEEP"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(9, 17 * cb.s) }
+                        Text { anchors.bottom: parent.bottom; text: "CONTACTS // LAST SWEEP"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Theme.crt(17) }
                         Text { anchors.right: parent.right; anchors.bottom: parent.bottom; text: cb.sweep.length > 0 ? String(bridge.combatSweepTime) : ""
-                               color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(9, 17 * cb.s) }
+                               color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Theme.crt(17) }
                     }
                     Item {
                         width: parent.width; height: Math.max(40, tBezel.ih - tdata.y - y - 10 * cb.s)
@@ -410,7 +410,7 @@ Item {
                         Column {
                             id: sweepCol
                             width: parent.width
-                            readonly property real rowH: Math.max(14, 23 * cb.s)
+                            readonly property real rowH: Theme.crt(23)
                             Repeater {
                                 model: cb.sweep.slice(0, Math.max(1, Math.floor(sweepCol.parent.height / sweepCol.rowH)))
                                 Item {
@@ -419,11 +419,11 @@ Item {
                                     Rectangle { anchors.fill: parent; visible: modelData.best; color: Theme.t("#227dff9c"); border.color: Theme.t("#667dff9c"); border.width: 1 }
                                     Text { x: 6 * cb.s; anchors.verticalCenter: parent.verticalCenter; width: parent.width * 0.55; elide: Text.ElideRight
                                            text: (modelData.best ? "> " : "  ") + cb.nice(modelData.ship) + (String(modelData.pilot) !== "-" && String(modelData.pilot) !== "" ? "  " + cb.nice(modelData.pilot) : "")
-                                           color: modelData.best ? Theme.ok : (modelData.eligible ? Theme.phosphor : Theme.dimText); font.family: Theme.crtFont; font.pixelSize: Math.max(10, 20 * cb.s) }
+                                           color: modelData.best ? Theme.ok : (modelData.eligible ? Theme.phosphor : Theme.dimText); font.family: Theme.crtFont; font.pixelSize: Theme.crt(20) }
                                     Text { anchors.right: parent.right; anchors.rightMargin: 6 * cb.s; anchors.verticalCenter: parent.verticalCenter
                                            text: (Number(modelData.group || 1) > 1 ? "GROUP OF " + modelData.group + " // " : "") + (modelData.best ? "BEST // " + modelData.legal : modelData.legal)
                                            color: parent.legalWanted ? Theme.info : ((modelData.legal === "CLEAN" || modelData.legal === "AUTHORITY") ? Theme.dimText : (Number(modelData.group || 1) > 1 ? Theme.info : Theme.phosphor))
-                                           font.family: Theme.crtFont; font.pixelSize: Math.max(10, 20 * cb.s) }
+                                           font.family: Theme.crtFont; font.pixelSize: Theme.crt(20) }
                                 }
                             }
                         }
@@ -431,7 +431,7 @@ Item {
                             visible: cb.sweep.length === 0
                             text: "NO SWEEP YET // FIND BEST TARGET LISTS EVERY SHIP IN RANGE"
                             width: parent.width; wrapMode: Text.WordWrap
-                            color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(10, 18 * cb.s)
+                            color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Theme.crt(18)
                         }
                     }
                 }
@@ -439,96 +439,110 @@ Item {
         }
 
         // ---------------------------------------------------- right column: OWN SHIP + SUPPORT + SESSION
+        // v120 (readability, the developer Dec 13): one plate instead of three. Three frames cost the height the
+        // text needs: at 1080p and below SUPPORT / SESSION lost lines and OWN SHIP labels ran into values.
+        // Status cells are one line each (label left, value right); SUPPORT and SESSION sit side by side.
         Item {
             id: infoColumn
             x: tactical.leftW + cb.g; y: 0
             width: tactical.width - x; height: tactical.topH
-            readonly property real ownH: height * 0.52
+            readonly property var rows: bridge.combatStatusRows
+            readonly property var sup: bridge.combatSupportRows
+            readonly property var ses: bridge.combatSessionRows
+            readonly property var al: bridge.combatAlertRows
+            readonly property var sesParts: String(cb.rowValue(ses, "SESSION")).split(" / ")
+            function pipsShort(v) {
+                var m = String(v || "").match(/SYS\s*([0-9.]+).*ENG\s*([0-9.]+).*WEP\s*([0-9.]+)/i)
+                return m ? m[1] + " / " + m[2] + " / " + m[3] : String(v || "-")
+            }
+            readonly property var cells: [
+                ["HULL", cb.rowValue(rows, "HULL"), cb.levelColor(cb.rowLevel(rows, "HULL"))],
+                ["SHIELDS", cb.rowValue(rows, "SHIELDS"), cb.levelColor(cb.rowLevel(rows, "SHIELDS"))],
+                ["POWER", pipsShort(cb.rowValue(rows, "POWER")), Theme.phosphor],
+                ["HUD", cb.rowValue(rows, "HUD MODE"), cb.rowValue(rows, "HUD MODE") === "ANALYSIS" ? Theme.info : Theme.phosphor],
+                ["FIRE GROUP", cb.rowValue(rows, "FIRE GROUP").replace("GROUP ", ""), Theme.phosphor],
+                ["CARGO", String(bridge.cargoText || "-"), bridge.combatStolenCargo > 0 ? Theme.bad : Theme.phosphor]
+            ]
+            readonly property var lists: [
+                ["SUPPORT", [
+                    ["LIMPETS", String(bridge.combatLimpetReserve), cb.levelColor(cb.rowLevel(sup, "LIMPET RESERVE"))],
+                    ["FIGHTER", cb.rowValue(sup, "FIGHTER"), Theme.phosphor],
+                    ["CHAFF", cb.rowValue(sup, "CHAFF").replace(" EST. REMAINING", " EST."), cb.levelColor(cb.rowLevel(sup, "CHAFF"))],
+                    ["HEAT SINKS", cb.rowValue(sup, "HEAT SINK").replace(" LAST-KNOWN", " LEFT"), cb.levelColor(cb.rowLevel(sup, "HEAT SINK"))],
+                    ["COLLECTORS", cb.rowValue(sup, "COLLECTOR COUNT").replace(" DEPLOYED", " OUT"), cb.levelColor(cb.rowLevel(sup, "COLLECTOR COUNT"))]]],
+                ["SESSION", [
+                    ["TIME", sesParts[0] || "-", Theme.phosphor],
+                    ["ENCOUNTERS", (sesParts[1] || "-").replace(" ENCOUNTER(S)", ""), Theme.phosphor],
+                    ["BOUNTIES", cb.rowValue(ses, "BOUNTIES"), Theme.ok],
+                    ["BONDS", cb.rowValue(ses, "BONDS"), Theme.phosphor],
+                    ["CREW PAY", cb.rowValue(al, "CREW PAY"), cb.levelColor(cb.rowLevel(al, "CREW PAY"))]]]
+            ]
 
             Plate {
                 id: ownPanel
-                x: 0; y: 0; width: parent.width; height: infoColumn.ownH
+                anchors.fill: parent
                 screwSize: 13 * cb.s
-                Dymo { x: 26 * cb.s; y: 14 * cb.s; text: "OWN SHIP" }
+                Dymo { x: 26 * cb.s; y: 14 * cb.s; text: "OWN SHIP // SUPPORT // SESSION" }
                 Bezel {
                     id: ownBezel
                     x: 16 * cb.s; y: 50 * cb.s
                     width: parent.width - 32 * cb.s; height: parent.height - 66 * cb.s
                     pad: 12 * cb.s
-                    Grid {
-                        id: ownGrid
-                        anchors.fill: parent; anchors.margins: 14 * cb.s
-                        columns: 3; columnSpacing: 8 * cb.s; rowSpacing: 8 * cb.s
-                        readonly property var rows: bridge.combatStatusRows
-                        Repeater {
-                            model: [
-                                ["HULL", cb.rowValue(ownGrid.rows, "HULL"), cb.levelColor(cb.rowLevel(ownGrid.rows, "HULL"))],
-                                ["SHIELDS", cb.rowValue(ownGrid.rows, "SHIELDS"), cb.levelColor(cb.rowLevel(ownGrid.rows, "SHIELDS"))],
-                                ["POWER", cb.rowValue(ownGrid.rows, "POWER").replace(/\s{2,}/g, " // "), Theme.phosphor],
-                                ["HUD MODE", cb.rowValue(ownGrid.rows, "HUD MODE"), cb.rowValue(ownGrid.rows, "HUD MODE") === "ANALYSIS" ? Theme.info : Theme.phosphor],
-                                ["FIRE GROUP", cb.rowValue(ownGrid.rows, "FIRE GROUP"), Theme.phosphor],
-                                ["CARGO", String(bridge.cargoText || "-"), bridge.combatStolenCargo > 0 ? Theme.bad : Theme.phosphor]
-                            ]
-                            Rectangle {
-                                width: (ownGrid.width - ownGrid.columnSpacing * 2) / 3; height: (ownGrid.height - ownGrid.rowSpacing) / 2
-                                color: Theme.t("#0a9dffb6"); border.color: Theme.t("#2a9dffb6"); border.width: 1
-                                Text { x: 10 * cb.s; y: 4 * cb.s; text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(9, 17 * cb.s) }
-                                Text {
-                                    x: 10 * cb.s; anchors.bottom: parent.bottom; anchors.bottomMargin: 4 * cb.s
-                                    width: parent.width - 18 * cb.s; elide: Text.ElideRight
-                                    fontSizeMode: Text.HorizontalFit; minimumPixelSize: Math.max(10, 16 * cb.s)
-                                    text: String(modelData[1] || "-").toUpperCase(); color: modelData[1] === "UNKNOWN" || modelData[1] === "-" ? Theme.dimText : modelData[2]
-                                    font.family: Theme.crtFont; font.pixelSize: Math.max(12, 30 * cb.s)
+                    readonly property real iw: width - pad * 2 - 20 * cb.s
+                    readonly property real ih: height - pad * 2 - 16 * cb.s
+                    // small windows: no SUPPORT / SESSION headings, tighter rows, so all 5 lines stay
+                    readonly property bool compact: ih < 230
+                    readonly property real rowK: compact ? 1.12 : 1.22
+                    // sizes from the room: 2 cell rows + heading + 5 list rows
+                    readonly property real lfs: Math.max(Theme.minCrt, Math.min(Theme.crt(32, 26), (ih - cellH * 2 - 30 * cb.s) / (compact ? 5.8 : 6.8)))
+                    readonly property real vfs: Math.max(Theme.minCrt, Math.min(Theme.crt(30, 24), ih / 9))
+                    readonly property real cellH: vfs * (compact ? 1.3 : 1.5)
+                    Column {
+                        x: 10 * cb.s; y: (ownBezel.compact ? 2 : 8) * cb.s; width: ownBezel.iw
+                        spacing: (ownBezel.compact ? 4 : 8) * cb.s
+                        Grid {
+                            id: ownGrid
+                            width: parent.width; columns: 3; columnSpacing: 8 * cb.s; rowSpacing: 6 * cb.s
+                            Repeater {
+                                model: infoColumn.cells
+                                Rectangle {
+                                    width: (ownGrid.width - ownGrid.columnSpacing * 2) / 3; height: ownBezel.cellH
+                                    color: Theme.t("#0a9dffb6"); border.color: Theme.t("#2a9dffb6"); border.width: 1
+                                    Text { id: cl; x: 10 * cb.s; anchors.verticalCenter: parent.verticalCenter; text: modelData[0]
+                                           color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Theme.minCrt }
+                                    Text {
+                                        anchors.right: parent.right; anchors.rightMargin: 10 * cb.s; anchors.verticalCenter: parent.verticalCenter
+                                        width: parent.width - cl.width - 30 * cb.s; horizontalAlignment: Text.AlignRight
+                                        fontSizeMode: Text.HorizontalFit; minimumPixelSize: Theme.minCrt; elide: Text.ElideRight
+                                        text: String(modelData[1] || "-").toUpperCase()
+                                        color: modelData[1] === "UNKNOWN" || modelData[1] === "-" ? Theme.dimText : modelData[2]
+                                        font.family: Theme.crtFont; font.pixelSize: ownBezel.vfs
+                                    }
                                 }
                             }
                         }
-                    }
-                }
-            }
-            // SUPPORT and SESSION side by side
-            Repeater {
-                model: 2
-                Plate {
-                    x: index === 0 ? 0 : (infoColumn.width + cb.g) / 2
-                    y: infoColumn.ownH + cb.g
-                    width: (infoColumn.width - cb.g) / 2; height: infoColumn.height - y
-                    screwSize: 13 * cb.s
-                    Dymo { x: 26 * cb.s; y: 14 * cb.s; text: index === 0 ? "SUPPORT" : "SESSION" }
-                    Bezel {
-                        x: 16 * cb.s; y: 50 * cb.s
-                        width: parent.width - 32 * cb.s; height: parent.height - 66 * cb.s
-                        pad: 12 * cb.s
-                        Column {
-                            id: kv
-                            anchors.fill: parent; anchors.margins: 14 * cb.s
-                            readonly property var sup: bridge.combatSupportRows
-                            readonly property var ses: bridge.combatSessionRows
-                            readonly property var al: bridge.combatAlertRows
-                            readonly property var sesParts: String(cb.rowValue(ses, "SESSION")).split(" / ")
-                            readonly property var items: index === 0 ? [
-                                ["LIMPETS", String(bridge.combatLimpetReserve), cb.levelColor(cb.rowLevel(sup, "LIMPET RESERVE"))],
-                                ["FIGHTER", cb.rowValue(sup, "FIGHTER"), Theme.phosphor],
-                                ["CHAFF", cb.rowValue(sup, "CHAFF").replace(" EST. REMAINING", " EST."), cb.levelColor(cb.rowLevel(sup, "CHAFF"))],
-                                ["HEAT SINKS", cb.rowValue(sup, "HEAT SINK").replace(" LAST-KNOWN", " LEFT"), cb.levelColor(cb.rowLevel(sup, "HEAT SINK"))],
-                                ["COLLECTORS", cb.rowValue(sup, "COLLECTOR COUNT").replace(" DEPLOYED", " OUT"), cb.levelColor(cb.rowLevel(sup, "COLLECTOR COUNT"))]
-                            ] : [
-                                ["TIME", sesParts[0] || "-", Theme.phosphor],
-                                ["ENCOUNTERS", (sesParts[1] || "-").replace(" ENCOUNTER(S)", ""), Theme.phosphor],
-                                ["BOUNTIES", cb.rowValue(ses, "BOUNTIES"), Theme.ok],
-                                ["BONDS", cb.rowValue(ses, "BONDS"), Theme.phosphor],
-                                ["CREW PAY", cb.rowValue(al, "CREW PAY"), cb.levelColor(cb.rowLevel(al, "CREW PAY"))]
-                            ]
-                            readonly property real fs: Math.max(10, Math.min(24 * cb.s, height / items.length / 1.3))
+                        Row {
+                            width: parent.width; spacing: 24 * cb.s
                             Repeater {
-                                model: kv.items
-                                Item {
-                                    width: kv.width; height: kv.fs * 1.3
-                                    Text { text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: kv.fs; anchors.verticalCenter: parent.verticalCenter }
-                                    Text {
-                                        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                                        width: parent.width * 0.6; horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft
-                                        text: String(modelData[1] || "-").toUpperCase(); color: modelData[1] === "-" ? Theme.dimText : modelData[2]
-                                        font.family: Theme.crtFont; font.pixelSize: kv.fs
+                                model: infoColumn.lists
+                                Column {
+                                    width: (ownBezel.iw - 24 * cb.s) / 2
+                                    Text { visible: !ownBezel.compact; text: modelData[0]; color: Theme.info; opacity: 0.85; font.family: Theme.crtFont
+                                           font.pixelSize: Theme.minCrt; font.letterSpacing: 3 * cb.s; height: ownBezel.lfs * 1.3 }
+                                    Repeater {
+                                        model: modelData[1]
+                                        Item {
+                                            width: parent.width; height: ownBezel.lfs * ownBezel.rowK
+                                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.t("#1f7dff9c") }
+                                            Text { id: kl; text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: ownBezel.lfs; anchors.verticalCenter: parent.verticalCenter }
+                                            Text {
+                                                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                                width: parent.width - kl.width - 12 * cb.s; horizontalAlignment: Text.AlignRight
+                                                fontSizeMode: Text.HorizontalFit; minimumPixelSize: Theme.minCrt; elide: Text.ElideLeft
+                                                text: String(modelData[1] || "-").toUpperCase(); color: modelData[1] === "-" ? Theme.dimText : modelData[2]
+                                                font.family: Theme.crtFont; font.pixelSize: ownBezel.lfs
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -564,7 +578,7 @@ Item {
                         Column {
                             width: (autoPanel.width - 52 * cb.s - 36 * cb.s) / 3
                             spacing: 6 * cb.s
-                            Text { text: modelData[0]; color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(8, 14 * cb.s); font.letterSpacing: 2.5 * cb.s }
+                            Text { text: modelData[0]; color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(12, 14 * cb.s); font.letterSpacing: 2.5 * cb.s }
                             OnOffPair {
                                 on: modelData[1]
                                 buttonWidth: (parent.width - 6 * cb.s) / 2; buttonHeight: Math.max(28, 50 * cb.s)
@@ -580,7 +594,7 @@ Item {
                             Text {
                                 width: parent.width; elide: Text.ElideRight
                                 text: modelData[1] ? String(modelData[2]).toUpperCase() : "PILOT CONTROL"
-                                color: Theme.plateText; opacity: 0.65; font.family: Theme.labelFont; font.pixelSize: Math.max(7, 11 * cb.s); font.letterSpacing: 2 * cb.s
+                                color: Theme.plateText; opacity: 0.65; font.family: Theme.labelFont; font.pixelSize: Math.max(12, 11 * cb.s); font.letterSpacing: 2 * cb.s
                             }
                         }
                     }
@@ -602,7 +616,7 @@ Item {
                             width: (wingPanel.width - 44 * cb.s - 28 * cb.s) / 3
                             spacing: 8 * cb.s
                             readonly property real kh: (parent.height - 26 * cb.s - 16 * cb.s) / 2
-                            Text { anchors.horizontalCenter: parent.horizontalCenter; text: "WINGMATE " + (index + 1); color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(8, 13 * cb.s); font.letterSpacing: 2.5 * cb.s }
+                            Text { anchors.horizontalCenter: parent.horizontalCenter; text: "WINGMATE " + (index + 1); color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(12, 13 * cb.s); font.letterSpacing: 2.5 * cb.s }
                             DeckKey {
                                 width: parent.width; height: parent.kh
                                 title: "TARGET"; legend: "THEIR TARGET"
@@ -670,7 +684,7 @@ Item {
                             Text {
                                 width: adv.width; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
                                 text: String(modelData[0]).toUpperCase(); color: modelData[1]
-                                font.family: Theme.crtFont; font.pixelSize: Math.max(11, 23 * cb.s)
+                                font.family: Theme.crtFont; font.pixelSize: Theme.crt(23)
                             }
                         }
                     }
@@ -733,9 +747,9 @@ Item {
                 Text {
                     anchors.fill: parent; anchors.margins: 18 * cb.s
                     wrapMode: Text.WordWrap; textFormat: Text.StyledText
-                    fontSizeMode: Text.Fit; minimumPixelSize: Math.max(10, 16 * cb.s)
+                    fontSizeMode: Text.Fit; minimumPixelSize: Theme.minCrt
                     lineHeight: 1.1
-                    color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: Math.max(12, 25 * cb.s)
+                    color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: Theme.crt(25)
                     text: "PIRATES HUNT THE MINERS WORKING PLANETARY RINGS. THOSE MINING SPOTS ARE CALLED <font color='" + Theme.info + "'>RESOURCE EXTRACTION SITES</font> (<font color='" + Theme.info + "'>RES</font> IN YOUR NAV PANEL).<br><br>"
                           + "<font color='" + Theme.dimText + "'>GO THERE, SCAN SHIPS, SHOOT ONLY THE ONES MARKED </font><font color='" + Theme.info + "'>WANTED</font><font color='" + Theme.dimText + "'>.</font>"
                 }
@@ -755,12 +769,16 @@ Item {
                     id: lad
                     anchors.fill: parent; anchors.margins: 16 * cb.s
                     spacing: 2 * cb.s
-                    readonly property real fs: Math.max(10, 21 * cb.s)
+                    readonly property real fs: Math.max(Theme.crt(21), Math.min(Theme.crt(28, 22), height / 11))   // v121b: fills the panel
+                    // v121b: short panel -> no tip line under the ladder, then no "RES [..]" lines
+                    readonly property bool noTip: height < fs * 13
+                    readonly property real rowH: (height - fs * 1.2 - (noTip ? 0 : fs * 2.6)) / 4
+                    readonly property bool oneLine: rowH < Math.max(Theme.minCrt, fs * 0.75) * 1.15 + fs * 1.15
                     Item {
                         width: lad.width; height: lad.fs * 1.2
-                        Text { text: "LEVEL"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: lad.fs * 0.8 }
-                        Text { x: lad.width * 0.55; text: "PIRATES"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: lad.fs * 0.8 }
-                        Text { anchors.right: parent.right; text: "POLICE"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: lad.fs * 0.8 }
+                        Text { text: "LEVEL"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, lad.fs * 0.8) }
+                        Text { x: lad.width * 0.55; text: "PIRATES"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, lad.fs * 0.8) }
+                        Text { anchors.right: parent.right; text: "POLICE"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, lad.fs * 0.8) }
                     }
                     Repeater {
                         model: [["LOW INTENSITY", "RES [LOW]", 1, "YES", Theme.ok], ["STANDARD", "RES", 2, "YES", Theme.ok],
@@ -768,27 +786,28 @@ Item {
                         Item {
                             id: ladRow
                             readonly property int level: modelData[2]
-                            width: lad.width; height: (lad.height - lad.fs * 1.2 - lad.fs * 2.6) / 4
+                            width: lad.width; height: lad.rowH
                             Column {
                                 anchors.verticalCenter: parent.verticalCenter
                                 Text { text: modelData[0]; color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: lad.fs }
-                                Text { text: "\"" + modelData[1] + "\""; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: lad.fs * 0.75 }
+                                Text { visible: !lad.oneLine; text: "\"" + modelData[1] + "\""; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, lad.fs * 0.75) }
                             }
                             Row {
                                 x: lad.width * 0.55; anchors.verticalCenter: parent.verticalCenter
                                 spacing: 3 * cb.s
                                 Repeater {
                                     model: 4
-                                    Rectangle { width: 16 * cb.s; height: 12 * cb.s; color: index < ladRow.level ? Theme.info : Theme.t("#1a9dffb6"); border.color: Theme.t("#33ffb84d"); border.width: 1 }
+                                    Rectangle { width: Math.max(16 * cb.s, lad.fs * 0.8); height: Math.max(12 * cb.s, lad.fs * 0.6); color: index < ladRow.level ? Theme.info : Theme.t("#1a9dffb6"); border.color: Theme.t("#33ffb84d"); border.width: 1 }
                                 }
                             }
                             Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: modelData[3]; color: modelData[4]; font.family: Theme.crtFont; font.pixelSize: lad.fs }
                         }
                     }
                     Text {
+                        visible: !lad.noTip
                         width: lad.width; wrapMode: Text.WordWrap; textFormat: Text.StyledText
                         text: "NEW TO THIS? START AT <font color='" + Theme.info + "'>HIGH INTENSITY</font>: LOTS OF TARGETS, POLICE STILL NEARBY."
-                        color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: lad.fs * 0.8
+                        color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, lad.fs * 0.8)
                     }
                 }
             }
@@ -806,7 +825,7 @@ Item {
                 anchors.right: parent.right; anchors.rightMargin: 26 * cb.s; y: 5 * cb.s
                 spacing: 12 * cb.s
                 Text { anchors.verticalCenter: parent.verticalCenter; text: "SEARCH WITHIN"; color: Theme.plateText
-                       font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(9, 14 * cb.s); font.letterSpacing: 2 * cb.s }
+                       font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(12, 14 * cb.s); font.letterSpacing: 2 * cb.s }
                 SelectorRow {
                     options: ["25 LY", "50 LY", "100 LY", "200 LY"]
                     buttonWidth: 104 * cb.s; buttonHeight: 42 * cb.s; textScale: 1.7
@@ -815,7 +834,7 @@ Item {
                 }
                 Item { width: 18 * cb.s; height: 1 }
                 Text { anchors.verticalCenter: parent.verticalCenter; text: "SITE WITHIN"; color: Theme.plateText
-                       font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(9, 14 * cb.s); font.letterSpacing: 2 * cb.s }
+                       font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(12, 14 * cb.s); font.letterSpacing: 2 * cb.s }
                 SelectorRow {
                     options: ["2.5K LS", "5K LS", "10K LS", "ANY"]
                     buttonWidth: 104 * cb.s; buttonHeight: 42 * cb.s; textScale: 1.7
@@ -830,24 +849,34 @@ Item {
                 pad: 12 * cb.s
                 readonly property real iw: width - pad * 2
                 readonly property real ih: height - pad * 2
-                readonly property real fs: Math.max(11, 23 * cb.s)
+                // v121b: rows fill the list (room for 8 sites), never below the floor
+                readonly property real fs: Math.max(Theme.crt(23), Math.min(Theme.crt(30, 24), (ih * 0.66 - 90 * cb.s) / (Math.max(8, hunting.rows.length) * 1.35)))
+                TextMetrics { id: siteMet; font.family: Theme.crtFont; font.pixelSize: siteBezel.fs; text: "0000000000" }
+                readonly property real cw: siteMet.advanceWidth / 10
                 // column x positions (fractions)
                 // left edges: # / danger / system / planet; right edges: LY / LS / resupply
-                readonly property var cx: [0.0, 0.05, 0.18, 0.40, 0.66, 0.83, 1.0]
+                // v121b: number columns sized by characters, system and planet share the rest
+                readonly property var cx: {
+                    var w = Math.max(1, iw - 66 * cb.s), c = cw
+                    var num = c * 4, dz = c * 11, ly = c * 7, ls = c * 10, sup = c * 9
+                    var rest = Math.max(0, w - num - dz - ly - ls - sup)
+                    var c2 = num + dz, c3 = c2 + rest * 0.55
+                    return [0.0, num / w, c2 / w, c3 / w, (w - sup - ls) / w, (w - sup) / w, 1.0]
+                }
                 Text {
                     x: 20 * cb.s; y: 12 * cb.s; width: siteBezel.iw - 40 * cb.s; elide: Text.ElideRight
                     text: bridge.combatResBusy ? "SEARCHING..." : String(bridge.combatResStatus || "-").toUpperCase()
                     color: bridge.combatResBusy ? Theme.info : Theme.ok
-                    font.family: Theme.crtFont; font.pixelSize: siteBezel.fs * 0.85
+                    font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, siteBezel.fs * 0.85)
                 }
                 Item {
                     id: siteHead
-                    x: 20 * cb.s; y: 46 * cb.s; width: siteBezel.iw - 40 * cb.s - 26 * cb.s; height: siteBezel.fs
+                    x: 20 * cb.s; y: Math.max(46 * cb.s, siteBezel.fs * 1.6); width: siteBezel.iw - 40 * cb.s - 26 * cb.s; height: siteBezel.fs
                     Repeater {
-                        model: [["#", 0, 0], ["DANGER", 1, 0], ["SYSTEM", 2, 0], ["PLANET", 3, 0], ["LY AWAY", 4, 1], ["LS FROM ARRIVAL", 5, 1], ["RESUPPLY", 6, 1]]
+                        model: [["#", 0, 0], ["DANGER", 1, 0], ["SYSTEM", 2, 0], ["PLANET", 3, 0], ["LY", 4, 1], ["LS", 5, 1], ["RESUPPLY", 6, 1]]
                         Text {
                             x: modelData[2] === 0 ? siteHead.width * siteBezel.cx[modelData[1]] : siteHead.width * siteBezel.cx[modelData[1]] - width
-                            text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: siteBezel.fs * 0.72
+                            text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, siteBezel.fs * 0.72)
                         }
                     }
                 }
@@ -868,16 +897,16 @@ Item {
                                     color: parent.chosen ? Theme.t("#2a7dff9c") : Theme.t("#127dff9c"); border.color: parent.chosen ? Theme.t("#807dff9c") : "transparent"; border.width: 1 }
                         Text { x: 4 * cb.s; anchors.verticalCenter: parent.verticalCenter; text: (parent.chosen ? ">" : " ") + ("0" + (index + 1)).slice(-2); color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: sites.fontSize }
                         Text { x: parent.width * siteBezel.cx[1]; anchors.verticalCenter: parent.verticalCenter; text: parent.dz[0]; color: parent.dz[1]; font.family: Theme.crtFont; font.pixelSize: sites.fontSize }
-                        Text { x: parent.width * siteBezel.cx[2]; width: parent.width * 0.2; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter
+                        Text { x: parent.width * siteBezel.cx[2]; width: parent.width * (siteBezel.cx[3] - siteBezel.cx[2]) - siteBezel.cw; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter
                                text: String(modelData.system).toUpperCase(); color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: sites.fontSize }
-                        Text { x: parent.width * siteBezel.cx[3]; width: parent.width * 0.16; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter
+                        Text { x: parent.width * siteBezel.cx[3]; width: parent.width * siteBezel.cx[4] - siteBezel.cw * 7.5 - x; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter
                                text: String(modelData.body).toUpperCase(); color: Theme.phosphor; opacity: 0.85; font.family: Theme.crtFont; font.pixelSize: sites.fontSize }
                         Text { x: parent.width * siteBezel.cx[4] - width; anchors.verticalCenter: parent.verticalCenter
                                text: String(modelData.distanceLy); color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: sites.fontSize }
                         Text { x: parent.width * siteBezel.cx[5] - width; anchors.verticalCenter: parent.verticalCenter
                                text: String(modelData.distanceLs); color: Number(modelData.resLs) >= 8000 ? Theme.info : Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: sites.fontSize }
                         Text { anchors.right: parent.right; anchors.rightMargin: 6 * cb.s; anchors.verticalCenter: parent.verticalCenter
-                               text: String(modelData.support || "-").toUpperCase(); color: hunting.supColor(modelData.support); font.family: Theme.crtFont; font.pixelSize: sites.fontSize * 0.9 }
+                               text: String(modelData.support || "-").toUpperCase(); color: hunting.supColor(modelData.support); font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, sites.fontSize * 0.9) }
                         PressArea { id: rowPress; anchors.fill: parent; onActivated: { Theme.cue("tick"); hunting.selected = index } }
                     }
                 }
@@ -903,7 +932,7 @@ Item {
                             width: Math.min(implicitWidth, siteBezel.iw - 40 * cb.s - widenKey.width - 60 * cb.s); wrapMode: Text.WordWrap
                             text: (hunting.rows.length === 0 ? "NOTHING REPORTED HERE YET. " : "ONLY " + hunting.rows.length + " FOUND. ")
                                   + "THE LIST ONLY HAS SITES PLAYERS HAVE REPORTED, AND LOW AND STANDARD GET REPORTED LEAST."
-                            color: Theme.info; font.family: Theme.crtFont; font.pixelSize: siteBezel.fs * 0.8
+                            color: Theme.info; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, siteBezel.fs * 0.8)
                         }
                         LitButton {
                             id: widenKey
@@ -921,7 +950,7 @@ Item {
                     spacing: 4 * cb.s
                     visible: hunting.sel !== null
                     Rectangle { width: parent.width; height: 1; color: Theme.t("#337dff9c") }
-                    Text { text: "SELECTED"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: siteBezel.fs * 0.75 }
+                    Text { text: "SELECTED"; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, siteBezel.fs * 0.75) }
                     Text {
                         width: parent.width; elide: Text.ElideRight
                         text: hunting.sel ? String(hunting.sel.system).toUpperCase() + "  //  PLANET " + String(hunting.sel.body).toUpperCase() + "  //  " + hunting.danger(hunting.sel.type)[0] + (hunting.danger(hunting.sel.type)[0] === "HAZARDOUS" ? "" : " INTENSITY") : ""
@@ -931,12 +960,12 @@ Item {
                         width: parent.width; elide: Text.ElideRight; textFormat: Text.StyledText
                         text: !hunting.sel ? "" : String(hunting.sel.distanceLy) + " LY AWAY  //  SITE IS " + String(hunting.sel.distanceLs) + " LS FROM ARRIVAL  //  RESUPPLY: <font color='" + hunting.supColor(hunting.sel.support) + "'>"
                               + String(hunting.sel.support || "-").toUpperCase() + "</font>" + (hunting.sel.supportStation && String(hunting.sel.supportStation) !== "-" ? " AT " + String(hunting.sel.supportStation).toUpperCase() : "")
-                        color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: siteBezel.fs * 0.95
+                        color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, siteBezel.fs * 0.95)
                     }
                     Text {
                         width: parent.width; elide: Text.ElideRight; textFormat: Text.StyledText
                         text: "THE NEAREST SITE IS PICKED AUTOMATICALLY. CLICK ANY ROW TO CHOOSE ANOTHER, THEN PRESS <font color='" + Theme.info + "'>PLOT: SITE</font>."
-                        color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: siteBezel.fs * 0.78
+                        color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, siteBezel.fs * 0.78)
                     }
                 }
             }
@@ -969,7 +998,7 @@ Item {
         }
     }
     component GroupLabel: Text {
-        color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(8, 13 * cb.s); font.letterSpacing: 3 * cb.s
+        color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(12, 13 * cb.s); font.letterSpacing: 3 * cb.s
     }
 
     // ---------------------------------------------------- tactical deck

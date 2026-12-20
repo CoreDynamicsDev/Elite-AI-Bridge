@@ -27,7 +27,7 @@
  <div class="plate hdr" style="padding-top:10px">
   <span class="scr s1"></span><span class="scr s2"></span><span class="scr s3"></span><span class="scr s4"></span>
   <div class="title">ELITE AI BRIDGE<small id="devName">ANY SCREEN</small></div>
-  <div class="lamps"><div class="lamp" id="lmpLink"><i></i>LINK</div><div class="lamp" id="lmpElite"><i></i>ELITE</div></div>
+  <div class="lamps"><div class="lamp tap" id="lmpLink" title="Tap to refresh"><i>&#8635;</i><span id="lnkTxt">LINK</span></div><div class="lamp" id="lmpElite"><i></i>ELITE</div></div>
   <div class="crt status"><div id="stTop">CONNECTING...</div><div id="stBot">&nbsp;</div></div>
   <div class="ledbox"><u>88:88</u><b id="clock">--:--</b></div>
   <button class="small-btn" id="editBtn">EDIT<small>LAYOUT</small></button>
@@ -42,7 +42,10 @@
   <button class="small-btn go" id="doneBtn">DONE</button>
  </div>
 
- <div class="main" id="main"></div>
+ <div class="mainwrap">
+  <div class="main" id="main"></div>
+  <div class="morehint hide" id="moreHint">&#9660; SCROLL FOR MORE</div>
+ </div>
 
  <div class="plate deck" id="deck">
   <span class="dymo" id="deckLbl">ACTIONS</span>

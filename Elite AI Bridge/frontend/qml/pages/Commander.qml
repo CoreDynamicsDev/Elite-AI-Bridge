@@ -121,7 +121,7 @@ Item {
     readonly property real cargoH: bodyH - cargoY
 
     component Caption: Text {
-        color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(8, 13 * cm.s); font.letterSpacing: 3 * cm.s
+        color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(12, 13 * cm.s); font.letterSpacing: 3 * cm.s
     }
 
     // ================================================================= RANKS
@@ -140,7 +140,7 @@ Item {
             x: rDymo.x + rDymo.width + 30 * cm.s; anchors.verticalCenter: rDymo.verticalCenter
             visible: cm.promoText !== ""
             text: "PROMOTED: " + cm.promoText
-            color: Theme.ok; font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(10, 17 * cm.s); font.letterSpacing: 4 * cm.s
+            color: Theme.ok; font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(12, 17 * cm.s); font.letterSpacing: 4 * cm.s
             SequentialAnimation on opacity { running: cm.promoText !== ""; loops: Animation.Infinite
                 NumberAnimation { to: 0.35; duration: 450 } NumberAnimation { to: 1; duration: 450 } }
         }
@@ -159,7 +159,7 @@ Item {
             visible: !bridge.commanderRanksKnown
             anchors.centerIn: parent
             text: "WAITING FOR ELITE // RANKS ARRIVE WHEN YOU LOAD INTO THE GAME"
-            color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(12, 24 * cm.s)
+            color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Theme.crt(24)
         }
     }
 
@@ -173,7 +173,7 @@ Item {
         readonly property real u: ih / 200
         readonly property string st: String(r.state || "unknown")
         readonly property bool dim: st === "new" || st === "unknown"
-        readonly property real fs: Math.max(10, 21 * u)
+        readonly property real fs: Math.max(Theme.minCrt, 21 * u)
         property real flash: 0
         onPromotedChanged: if (promoted) flashAnim.restart()
         SequentialAnimation {
@@ -184,11 +184,14 @@ Item {
         Item {
             anchors.fill: parent
             opacity: tile.dim ? 0.55 : 1
-            Text { x: 10 * tile.u; y: 8 * tile.u; text: String(tile.r.label || "-"); color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: tile.fs }
+            // v121b: the rank count gets its room first; narrow tiles say "5 / 8", the name cuts short
+            Text { x: 10 * tile.u; y: 8 * tile.u; width: Math.max(0, tile.iw - 26 * tile.u - rankTxt.width); elide: Text.ElideRight
+                   text: String(tile.r.label || "-"); color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: tile.fs }
             Text {
+                id: rankTxt
                 anchors.right: parent.right; anchors.rightMargin: 10 * tile.u; y: 10 * tile.u
-                text: "RANK " + Number(tile.r.rank || 0) + " OF " + Number(tile.r.top || 0)
-                color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: tile.fs * 0.72
+                text: (tile.iw < tile.fs * 16 ? "" : "RANK ") + Number(tile.r.rank || 0) + (tile.iw < tile.fs * 16 ? " / " : " OF ") + Number(tile.r.top || 0)
+                color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, tile.fs * 0.72)
             }
             // dial
             Canvas {
@@ -249,7 +252,7 @@ Item {
                         : tile.st === "unknown" ? "WAITING FOR ELITE"
                         : ("NEXT: " + String(tile.r.next || "-") + (tile.st === "new" ? " // NOT STARTED" : ""))
                     color: tile.st === "ready" ? Theme.info : Theme.dimText
-                    font.family: Theme.crtFont; font.pixelSize: tile.fs * 0.72; lineHeight: 0.9
+                    font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, tile.fs * 0.72); lineHeight: 0.9
                     SequentialAnimation on opacity { running: tile.st === "ready"; loops: Animation.Infinite
                         NumberAnimation { to: 0.45; duration: 900 } NumberAnimation { to: 1; duration: 900 } }
                 }
@@ -258,7 +261,7 @@ Item {
                     visible: tile.r.rep !== null && tile.r.rep !== undefined
                     width: parent.width; height: tile.fs * 0.9
                     Text { id: repLbl; anchors.verticalCenter: parent.verticalCenter; text: "REP " + Math.round(Number(tile.r.rep || 0))
-                           color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: tile.fs * 0.7 }
+                           color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, tile.fs * 0.7) }
                     Rectangle {
                         x: repLbl.width + 8 * tile.u; anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - x; height: 6 * tile.u; color: Theme.t("#0a1a10"); border.color: Theme.t("#337dff9c"); border.width: 1
@@ -295,8 +298,8 @@ Item {
                         border.color: Theme.t("#0a140d"); border.width: 1
                     }
                 }
-                Text { y: 19 * tile.u; text: String(tile.r.first || ""); color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: tile.fs * 0.55 }
-                Text { anchors.right: parent.right; y: 19 * tile.u; text: String(tile.r.last || ""); color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: tile.fs * 0.55 }
+                Text { y: 19 * tile.u; text: String(tile.r.first || ""); color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, tile.fs * 0.55) }
+                Text { anchors.right: parent.right; y: 19 * tile.u; text: String(tile.r.last || ""); color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, tile.fs * 0.55) }
             }
         }
     }
@@ -314,7 +317,8 @@ Item {
             pad: 12 * cm.s
             readonly property real iw: width - pad * 2
             readonly property real ih: height - pad * 2
-            readonly property real fs: Math.max(12, Math.min(26 * cm.s, ih / 11))
+            readonly property real fs: Math.max(Theme.minCrt, Math.min(26 * cm.s, ih / 11))
+            readonly property bool compact: ih < fs * 11.5     // v121b: short panel -> no model line, thinner bars
             // hologram stand + ship
             Item {
                 id: holo
@@ -374,14 +378,14 @@ Item {
             Column {
                 x: sBezel.iw * 0.53; y: 6 * cm.s
                 width: sBezel.iw * 0.45
-                spacing: 6 * cm.s
+                spacing: sBezel.compact ? 2 * cm.s : 6 * cm.s
                 Text { width: parent.width; elide: Text.ElideRight
                        text: cm.up(String(bridge.shipName || "").trim() !== "" ? bridge.shipName : bridge.shipModel)
-                       color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: sBezel.fs * 1.55 }
-                Text { width: parent.width; elide: Text.ElideRight
+                       color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: sBezel.fs * (sBezel.compact ? 1.15 : 1.55) }
+                Text { visible: !sBezel.compact; width: parent.width; elide: Text.ElideRight
                        text: cm.up(bridge.shipModel) + (String(bridge.shipIdent || "") !== "" ? "  //  ID " + bridge.shipIdent : "")
-                       color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: sBezel.fs * 0.8 }
-                Item { width: 1; height: 4 * cm.s }
+                       color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, sBezel.fs * 0.8) }
+                Item { visible: !sBezel.compact; width: 1; height: 4 * cm.s }
                 Repeater {
                     model: [
                         { label: "HULL", value: bridge.hullPercent, txt: bridge.hullPercent >= 0 ? bridge.hullPercent + "%" : "-" },
@@ -392,14 +396,14 @@ Item {
                         width: parent.width; spacing: 3 * cm.s
                         Item {
                             width: parent.width; height: sBezel.fs * 0.9
-                            Text { text: modelData.label; color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: sBezel.fs * 0.8 }
+                            Text { text: modelData.label; color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, sBezel.fs * 0.8) }
                             Text { anchors.right: parent.right; text: modelData.txt
                                    color: modelData.label === "HULL" && modelData.value >= 0 && modelData.value < 50 ? Theme.bad
                                         : (modelData.label === "FUEL" && modelData.value >= 0 && modelData.value < 25 ? Theme.info : Theme.ok)
-                                   font.family: Theme.crtFont; font.pixelSize: sBezel.fs * 0.8 }
+                                   font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, sBezel.fs * 0.8) }
                         }
                         BlockBar {
-                            width: parent.width; height: sBezel.fs * 0.75; segments: 16
+                            width: parent.width; height: sBezel.fs * (sBezel.compact ? 0.4 : 0.75); segments: 16
                             value: Math.max(0, Number(modelData.value)) / 100; known: Number(modelData.value) >= 0
                             color: modelData.label === "HULL" && modelData.value < 50 ? Theme.bad : Theme.ok
                         }
@@ -407,10 +411,10 @@ Item {
                 }
                 Item {
                     width: parent.width; height: sBezel.fs
-                    Text { anchors.bottom: parent.bottom; text: "JUMP RANGE"; color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: sBezel.fs * 0.8 }
+                    Text { anchors.bottom: parent.bottom; text: "JUMP RANGE"; color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, sBezel.fs * 0.8) }
                     Text { anchors.right: parent.right; anchors.bottom: parent.bottom
                            text: bridge.shipJumpRange > 0 ? bridge.shipJumpRange.toFixed(1) + " LY" : "-"
-                           color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: sBezel.fs * 0.8 }
+                           color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, sBezel.fs * 0.8) }
                 }
             }
         }
@@ -431,7 +435,56 @@ Item {
             pad: 12 * cm.s
             readonly property real iw: width - pad * 2
             readonly property real ih: height - pad * 2
-            readonly property real fs: Math.max(11, Math.min(24 * cm.s, ih / 9.5))
+            readonly property real fs: Math.max(Theme.minCrt, Math.min(24 * cm.s, ih / 9.5))
+            // v121b: short panel -> credits and worth on one line, career totals as a scrolling two-column list
+            // v122b: switch whenever the full totals grid would not fit (the developer's window is shorter than 1080)
+            readonly property bool compact: ih < careerGrid.y + careerGrid.height + 6 * cm.s
+            readonly property var pairs: {
+                var src = bridge.commanderCareer || [], out = []
+                for (var i = 0; i < src.length; i += 2) out.push([src[i], i + 1 < src.length ? src[i + 1] : null])
+                return out
+            }
+            function careerVal(c) {
+                return !c || c.value === null || c.value === undefined ? "-"
+                    : (c.unit === "CR" ? cm.compact(c.value) + " CR" : (c.unit === "H" ? cm.num(c.value) + " H" : cm.num(c.value)))
+            }
+            Row {
+                visible: cBezel.compact
+                x: 14 * cm.s; y: 6 * cm.s; width: cBezel.iw - 28 * cm.s; spacing: 0
+                Repeater {
+                    model: [["CREDITS", bridge.commanderCredits], ["WORTH", bridge.commanderNetWorth]]
+                    Item {
+                        width: (cBezel.iw - 28 * cm.s) / 2; height: cBezel.fs * 1.4
+                        Text { id: cLab; anchors.verticalCenter: parent.verticalCenter; text: modelData[0]; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: cBezel.fs }
+                        Text { x: cLab.width + cBezel.fs * 0.5; width: parent.width - x - 10 * cm.s; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter
+                               text: Number(modelData[1]) >= 0 ? cm.compact(modelData[1]) + " CR" : "-"; color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: cBezel.fs * 1.2 }
+                    }
+                }
+            }
+            PhosphorList {
+                id: careerList
+                visible: cBezel.compact && bridge.commanderStatsKnown
+                x: 14 * cm.s; y: cBezel.fs * 1.4 + 10 * cm.s; width: cBezel.iw - 28 * cm.s; height: cBezel.ih - y - 4 * cm.s
+                fontSize: cBezel.fs
+                model: cBezel.pairs
+                delegate: Item {
+                    required property var modelData
+                    width: careerList.list.width - (careerList.overflow ? 0 : 26 * cm.s); height: cBezel.fs * 1.3
+                    Repeater {
+                        model: 2
+                        Item {
+                            required property int index
+                            readonly property var c: parent.modelData[index]
+                            visible: c !== null
+                            x: index * parent.width / 2; width: parent.width / 2 - 12 * cm.s; height: parent.height
+                            Text { id: clT; anchors.verticalCenter: parent.verticalCenter; width: Math.max(0, parent.width - cvT.width - 8 * cm.s); elide: Text.ElideRight
+                                   text: parent.c ? parent.c.label : ""; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: cBezel.fs }
+                            Text { id: cvT; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                   text: cBezel.careerVal(parent.c); color: Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: cBezel.fs }
+                        }
+                    }
+                }
+            }
             // two big numbers
             Repeater {
                 model: [
@@ -439,9 +492,10 @@ Item {
                     { label: "TOTAL WORTH // AT LOGIN", value: bridge.commanderNetWorth }
                 ]
                 Item {
+                    visible: !cBezel.compact
                     x: 14 * cm.s + index * (cBezel.iw - 28 * cm.s) / 2; y: 8 * cm.s
                     width: (cBezel.iw - 28 * cm.s) / 2 - 10 * cm.s; height: cBezel.fs * 3.0
-                    Text { text: modelData.label; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: cBezel.fs * 0.75 }
+                    Text { text: modelData.label; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, cBezel.fs * 0.75) }
                     Text {
                         y: cBezel.fs * 0.95; width: parent.width; height: cBezel.fs * 2.0
                         text: Number(modelData.value) >= 0 ? cm.num(modelData.value) + " CR" : "-"
@@ -452,7 +506,7 @@ Item {
             }
             Grid {
                 id: careerGrid
-                visible: bridge.commanderStatsKnown
+                visible: bridge.commanderStatsKnown && !cBezel.compact
                 x: 14 * cm.s; y: cBezel.fs * 3.5
                 columns: 4; columnSpacing: 10 * cm.s; rowSpacing: cBezel.fs * 0.35
                 readonly property real cw: (cBezel.iw - 28 * cm.s - columnSpacing * 3) / 4
@@ -460,7 +514,7 @@ Item {
                     model: bridge.commanderCareer
                     Column {
                         width: careerGrid.cw
-                        Text { width: parent.width; elide: Text.ElideRight; text: modelData.label; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: cBezel.fs * 0.8 }
+                        Text { width: parent.width; elide: Text.ElideRight; text: modelData.label; color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, cBezel.fs * 0.8) }
                         Text {
                             width: parent.width; elide: Text.ElideRight
                             text: modelData.value === null || modelData.value === undefined ? "-"
@@ -475,14 +529,14 @@ Item {
                 visible: !bridge.commanderStatsKnown
                 x: 14 * cm.s; y: cBezel.fs * 3.6; width: cBezel.iw - 28 * cm.s; wrapMode: Text.WordWrap
                 text: "CAREER TOTALS ARRIVE WHEN YOU LOAD INTO ELITE"
-                color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: cBezel.fs * 0.9
+                color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, cBezel.fs * 0.9)
             }
             Text {
                 x: 14 * cm.s; y: cBezel.ih - height - 8 * cm.s; width: cBezel.iw - 28 * cm.s; elide: Text.ElideRight
                 // only when there's room under the totals (small windows hide it instead of overprinting)
-                visible: !careerGrid.visible || y > careerGrid.y + careerGrid.height + 4 * cm.s
+                visible: !cBezel.compact && (!careerGrid.visible || y > careerGrid.y + careerGrid.height + 4 * cm.s)
                 text: String(bridge.commanderLine || "")
-                color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: cBezel.fs * 0.8
+                color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, cBezel.fs * 0.8)
             }
         }
     }
@@ -502,20 +556,22 @@ Item {
             pad: 12 * cm.s
             readonly property real iw: width - pad * 2
             readonly property real ih: height - pad * 2
-            readonly property real fs: Math.max(11, Math.min(24 * cm.s, ih / 7.5))
+            readonly property real fs: Math.max(Theme.minCrt, Math.min(24 * cm.s, ih / 7.5))
+            readonly property bool compact: ih < fs * 5.6       // v121b: short panel -> smaller values, tighter rows
+            readonly property real valK: compact ? Math.max(1.0, Math.min(1.9, (ih - fs * 2.6) / (fs * 2))) : 1.9
             Grid {
                 id: sessGrid
-                x: 14 * cm.s; y: ssBezel.fs * 0.5
-                columns: 3; columnSpacing: 12 * cm.s; rowSpacing: ssBezel.fs * 0.6
+                x: 14 * cm.s; y: ssBezel.compact ? 2 * cm.s : ssBezel.fs * 0.5
+                columns: 3; columnSpacing: 12 * cm.s; rowSpacing: ssBezel.compact ? 2 * cm.s : ssBezel.fs * 0.6
                 readonly property real cw: (ssBezel.iw - 28 * cm.s - columnSpacing * 2) / 3
                 Repeater {
                     model: bridge.commanderSessionRows
                     Column {
                         width: sessGrid.cw
                         Text { width: parent.width; elide: Text.ElideRight; text: String(modelData.label).replace("BRIDGE START", "BRIDGE STARTED").replace("BOUNTY EVENTS", "BOUNTIES")
-                               color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: ssBezel.fs * 0.8 }
+                               color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, ssBezel.fs * 0.8) }
                         Text { width: parent.width; elide: Text.ElideRight; text: String(modelData.value)
-                               color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: ssBezel.fs * 1.9 }
+                               color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: ssBezel.fs * ssBezel.valK }
                     }
                 }
             }
@@ -534,7 +590,7 @@ Item {
         screwSize: 13 * cm.s
         readonly property var pool: bridge.commanderOddStats || []
         property int view: 0          // 2.0.2: 0 odd stats, 1 fleet (stored ships); 2026-10-25: 2 deliveries, 3 debrief
-        // v106 (Dec 12 testing: "these buttons are so small you cant read them"): the four tabs are the
+        // v106 (Dec 12: "these buttons are so small you cant read them"): the four tabs are the
         // panel's header now, across the full width and taller; the label that repeated the lit tab,
         // and its counts, moved into the tabs (FLEET 8, DELIVERY 2)
         SelectorRow {
@@ -552,24 +608,24 @@ Item {
             pad: 12 * cm.s
             readonly property real iw: width - pad * 2
             readonly property real ih: height - pad * 2
-            readonly property real fs: Math.max(11, 20 * cm.s)
+            readonly property real fs: Theme.crt(20)
             readonly property real rowH: fs * 3.0
             PhosphorList {
                 id: oList
                 visible: oddPlate.view === 0
                 x: 14 * cm.s; y: 8 * cm.s; width: oBezel.iw - 28 * cm.s; height: oBezel.ih - 16 * cm.s
-                fontSize: oBezel.fs * 0.8
+                fontSize: Math.max(Theme.minCrt, oBezel.fs * 0.8)
                 model: oddPlate.pool
                 delegate: Item {
                     required property var modelData
                     width: oList.list.width - (oList.overflow ? 0 : 26 * cm.s); height: oBezel.rowH
                     Text { y: 2 * cm.s; width: parent.width * 0.6; elide: Text.ElideRight
                            text: String(modelData.label) + (modelData.session ? "  // THIS SESSION" : "")
-                           color: modelData.session ? Theme.info : Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: oBezel.fs * 0.98 }
+                           color: modelData.session ? Theme.info : Theme.phosphor; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, oBezel.fs * 0.98) }
                     Text { anchors.right: parent.right; y: 0; width: parent.width * 0.42; horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft
                            text: String(modelData.value); color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: oBezel.fs * 1.35 }
                     Text { y: oBezel.fs * 1.35; width: parent.width; elide: Text.ElideRight
-                           text: String(modelData.note || ""); color: Theme.phosphor; opacity: 0.85; font.family: Theme.crtFont; font.pixelSize: oBezel.fs * 0.88 }
+                           text: String(modelData.note || ""); color: Theme.phosphor; opacity: 0.85; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, oBezel.fs * 0.88) }
                     Rectangle { anchors.bottom: parent.bottom; anchors.bottomMargin: 4 * cm.s; width: parent.width; height: 1; color: Theme.t("#227dff9c") }
                 }
             }
@@ -586,7 +642,7 @@ Item {
                 PhosphorList {
                     id: fleetList
                     width: parent.width; height: parent.height - fleetFoot.height - 8 * cm.s
-                    fontSize: oBezel.fs * 0.8
+                    fontSize: Math.max(Theme.minCrt, oBezel.fs * 0.8)
                     model: cm.fleet
                     delegate: Item {
                         id: frow
@@ -607,14 +663,14 @@ Item {
                                text: frow.transit ? "ARRIVES IN " + cm.mmss(modelData.arriveIn)
                                      : (frow.here ? "IN THIS SYSTEM" : (Number(modelData.ly) >= 0 ? Number(modelData.ly).toFixed(1) + " LY" : "? LY"))
                                color: frow.transit ? Theme.info : (frow.here ? Theme.ok : Theme.phosphor)
-                               font.family: Theme.crtFont; font.pixelSize: oBezel.fs * 0.85 }
+                               font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, oBezel.fs * 0.85) }
                         Text { x: 22 * cm.s; y: oBezel.fs * 1.15; width: parent.width - x - 6 * cm.s; elide: Text.ElideRight
                                text: (String(modelData.name || "") !== "" ? cm.up(modelData.typeName) + " // " : "")
                                      + cm.up(modelData.station) + " // " + cm.up(modelData.system)
                                      + (Number(modelData.value) > 0 ? " // " + cm.compact(modelData.value) + " CR" : "")
                                      + (modelData.hot ? " // HOT" : "")
                                color: modelData.hot ? Theme.info : Theme.phosphor; opacity: 0.7
-                               font.family: Theme.crtFont; font.pixelSize: oBezel.fs * 0.72 }
+                               font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, oBezel.fs * 0.72) }
                         Rectangle { anchors.bottom: parent.bottom; anchors.bottomMargin: 2 * cm.s; width: parent.width; height: 1; color: Theme.t("#227dff9c") }
                         MouseArea { id: fHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                     onClicked: cm.fleetSel = frow.picked ? -1 : Number(frow.modelData.shipId) }
@@ -626,7 +682,7 @@ Item {
                 Text { id: fleetFoot; anchors.bottom: parent.bottom; width: parent.width; elide: Text.ElideRight
                        visible: cm.fleet.length > 0
                        text: String(bridge.commanderFleetStatus) + " // PICK A SHIP, THEN PLOT: SHIP"
-                       color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: oBezel.fs * 0.68 }
+                       color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, oBezel.fs * 0.68) }
             }
 
             // ---- DELIVERIES: modules fetched from storage and ships being transferred, soonest first.
@@ -638,7 +694,7 @@ Item {
                 PhosphorList {
                     id: delList
                     width: parent.width; height: parent.height - delFoot.height - 8 * cm.s
-                    fontSize: oBezel.fs * 0.8
+                    fontSize: Math.max(Theme.minCrt, oBezel.fs * 0.8)
                     model: cm.deliveries
                     delegate: Item {
                         id: drow
@@ -660,7 +716,7 @@ Item {
                                      + (String(modelData.detail || "") !== "" ? " // " + cm.up(modelData.detail) : "")
                                      + " // TO " + cm.up(modelData.station)
                                      + (cm.hereSys(modelData.system) ? "" : " // " + cm.up(modelData.system))
-                               color: Theme.phosphor; opacity: 0.7; font.family: Theme.crtFont; font.pixelSize: oBezel.fs * 0.72 }
+                               color: Theme.phosphor; opacity: 0.7; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, oBezel.fs * 0.72) }
                         Rectangle { visible: drow.frac >= 0 && !drow.arrived; anchors.bottom: parent.bottom; anchors.bottomMargin: 2 * cm.s
                                     width: parent.width * drow.frac; height: 3 * cm.s; color: Theme.info; opacity: 0.55 }
                         Rectangle { anchors.bottom: parent.bottom; anchors.bottomMargin: 2 * cm.s; width: parent.width; height: 1; color: Theme.t("#227dff9c") }
@@ -673,7 +729,7 @@ Item {
                 Text { id: delFoot; anchors.bottom: parent.bottom; width: parent.width; elide: Text.ElideRight
                        visible: cm.deliveries.length > 0
                        text: "TIMES FROM ELITE // ARRIVED ITEMS CLEAR AFTER 2 HOURS OR WHEN YOU FIT THEM"
-                       color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: oBezel.fs * 0.68 }
+                       color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, oBezel.fs * 0.68) }
             }
 
             // ---- DEBRIEF: one game session summed up from the journal, with plain tips.
@@ -682,6 +738,8 @@ Item {
                 visible: oddPlate.view === 3
                 x: 14 * cm.s; y: 8 * cm.s; width: oBezel.iw - 28 * cm.s; height: oBezel.ih - 16 * cm.s
                 readonly property var db: bridge.debrief || ({})
+                readonly property real keyW: (width - 16 * cm.s) / 3                  // v161: three equal keys
+                readonly property real keyTs: Math.max(1.4, 17 / (20 * 46 * cm.s / 76))
                 readonly property bool hasThis: !!db.this
                 property int which: hasThis ? 0 : 1          // 0 this session, 1 last session
                 readonly property var d: which === 0 ? db.this : db.last
@@ -695,18 +753,21 @@ Item {
                 Row {
                     id: debTop
                     spacing: 8 * cm.s
-                    LitButton { width: 130 * cm.s; height: 30 * cm.s; title: "THIS SESSION"; pip: false; centered: true
+                    LitButton { width: debView.keyW; height: 46 * cm.s; title: "THIS SESSION"; pip: false; centered: true
+                                textScale: debView.keyTs; fitTitle: true                   // v161: readable (was tiny)
                                 on: debView.which === 0; available: debView.hasThis; unavailableReason: "ELITE ISN'T RUNNING"
                                 onActivated: debView.which = 0 }
-                    LitButton { width: 130 * cm.s; height: 30 * cm.s; title: "LAST SESSION"; pip: false; centered: true
+                    LitButton { width: debView.keyW; height: 46 * cm.s; title: "LAST SESSION"; pip: false; centered: true
+                                textScale: debView.keyTs; fitTitle: true
                                 on: debView.which === 1; onActivated: debView.which = 1 }
                 }
-                LitButton { anchors.right: parent.right; width: 130 * cm.s; height: 30 * cm.s; title: "READ IT"; pip: false; centered: true
+                LitButton { anchors.right: parent.right; width: debView.keyW; height: 46 * cm.s; title: "READ IT"; pip: false; centered: true
+                            textScale: debView.keyTs; fitTitle: true
                             available: !!debView.d; unavailableReason: "NOTHING TO READ YET"
                             onActivated: bridge.requestCommand(debView.which === 0 ? "debrief_say_this" : "debrief_say_last") }
                 Text { id: debWhen; y: debTop.height + 8 * cm.s; width: parent.width; elide: Text.ElideRight
                        text: debView.d ? debView.when(debView.d) + (debView.d.ship ? "  //  " + cm.up(debView.d.ship) : "") : ""
-                       color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: oBezel.fs * 0.75 }
+                       color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, oBezel.fs * 0.75) }
                 Flickable {
                     id: debFlick
                     y: debWhen.y + debWhen.height + 6 * cm.s; width: parent.width; height: parent.height - y
@@ -720,10 +781,10 @@ Item {
                             Item {
                                 required property var modelData
                                 width: debCol.width; height: oBezel.fs * 1.25
-                                Text { text: String(modelData.label); color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: oBezel.fs * 0.8
+                                Text { text: String(modelData.label); color: Theme.dimText; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, oBezel.fs * 0.8)
                                        anchors.verticalCenter: parent.verticalCenter }
                                 Text { anchors.right: parent.right; width: parent.width * 0.62; horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft
-                                       text: String(modelData.value); color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: oBezel.fs * 0.9
+                                       text: String(modelData.value); color: Theme.ok; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, oBezel.fs * 0.9)
                                        anchors.verticalCenter: parent.verticalCenter }
                             }
                         }
@@ -734,7 +795,7 @@ Item {
                                 required property var modelData
                                 width: debCol.width; wrapMode: Text.WordWrap; bottomPadding: 4 * cm.s
                                 text: "TIP // " + String(modelData).toUpperCase()
-                                color: Theme.info; font.family: Theme.crtFont; font.pixelSize: oBezel.fs * 0.78
+                                color: Theme.info; font.family: Theme.crtFont; font.pixelSize: Math.max(Theme.minCrt, oBezel.fs * 0.78)
                             }
                         }
                     }

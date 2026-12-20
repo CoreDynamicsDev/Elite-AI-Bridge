@@ -104,7 +104,7 @@ from boot_splash import BootSplash
 
 INTEGRATION_VERSION = "0.30.20"
 LIVE_COMMANDS = {
-    "dock", "launch", "clear", "cancel",
+    "dock", "launch", "clear", "cancel", "colony_deliver",
     "mining_fg_a", "mining_fg_b", "mining_fg_c", "mining_fg_d", "mining_fg_e", "mining_collector", "mining_plot_ring",
     "combat_mode", "combat_enter", "combat_leave",
     "combat_threat", "combat_powerplant", "combat_best_target", "combat_egress",
@@ -118,7 +118,7 @@ LIVE_COMMANDS = {
     "trade_route_search", "trade_route_use_index", "trade_best_search", "trade_best_use_index", "trade_learn_recent",
     "station_refuel", "station_repair", "station_rearm",
 }
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.1.1"
 # 2.0.1 update notice: the Bridge only asks GitHub which release is newest and shows it.
 # It never downloads or runs anything; DOWNLOAD opens the release page in the browser.
 UPDATE_API_URL = "https://api.github.com/repos/CoreDynamicsDev/Elite-AI-Bridge-Download/releases/latest"
@@ -127,7 +127,7 @@ UPDATE_CHECK_EVERY_S = 6 * 3600     # 2.0.3: every launch, then every 6 h while 
 
 NAV_COMMANDS = {"nav_plot", "nav_memory_plot", "nav_memory_set", "nav_memory_capture"}
 ELITE_INPUT_COMMANDS = {
-    "dock", "launch", "clear",
+    "dock", "launch", "clear", "colony_deliver",
     "mining_fg_a", "mining_fg_b", "mining_fg_c", "mining_fg_d", "mining_fg_e", "mining_collector", "mining_plot_ring",
     "nav_plot", "nav_memory_plot",
     "combat_mode", "combat_enter", "combat_leave", "combat_threat",
@@ -141,7 +141,7 @@ ELITE_INPUT_COMMANDS = {
 RECORD_COMMANDS = {"trade_trip_reset", "save_data", "journal", "diagnostic", "cmdr_refresh", "mining_reset",
                    "debrief_say_this", "debrief_say_last"}
 AI_VOICE_COMMANDS = {
-    "mic_test", "hearing_test", "mic_hearing_check", "voice_test", "ptt_map",
+    "mic_test", "hearing_test", "mic_hearing_check", "voice_test", "haptics_test", "haptics_probe", "ptt_map",
     "voice_toggle_input_mode", "voice_cycle_level", "voice_cycle_attention", "voice_set_attention",
     "ai_cycle_tool_mode", "ai_toggle_smart_auto", "ai_toggle_launch_rule",
     "ai_approve", "ai_reject", "clear_rules", "ai_usage_reset", "audio_rescan", "sfx_test", "sfx_reset", "voice_set_tuning",
@@ -736,6 +736,13 @@ class BridgeViewModel(QObject):
             "voiceInputDevice": "System Default",
             "voiceOutputDevice": "System Default",
             "voiceEngineMode": "AUTO",
+            "voiceKokoroState": "NO PACKAGE",
+            "voiceKokoroStatus": "",
+            "voiceKokoroProgress": -1,
+            "voiceEngineNote": "",
+            "voiceKokoroMb": [0, 354, -1],
+            "voiceKokoroError": "",
+            "voicePreviewBusy": "",
             "voiceName": "F5",
             "voiceNameOptions": ["M1", "M2", "M3", "M4", "M5", "F1", "F2", "F3", "F4", "F5"],
             "voicePitch": "NORMAL",
@@ -1454,9 +1461,22 @@ class BridgeViewModel(QObject):
             return value
         return str(value).strip().lower() not in {"0", "false", "no", "off"}
 
+
+    # v107: Colony SIMPLE mode (the whole window becomes one big screen). Remembered, so the
+    # Colony page opens simple next time until FULL VIEW is pressed.
+
+
+    @Property(bool, notify=displayChanged)
+    def kokoroOfferHidden(self) -> bool:
+        # v113: the pilot pressed NO THANKS on the "new voice engine" card in Setup
+        value = self._settings.value("voice/kokoro_offer_hidden", False)
+        if isinstance(value, bool):
+            return value
+        return str(value).strip().lower() in {"1", "true", "yes", "on"}
+
     @Slot(bool)
-    def setStartupPreflightEnabled(self, enabled: bool) -> None:
-        self._settings.setValue("setup/startup_preflight_enabled", 1 if bool(enabled) else 0)
+    def setKokoroOfferHidden(self, hidden: bool) -> None:
+        self._settings.setValue("voice/kokoro_offer_hidden", 1 if bool(hidden) else 0)
         self._settings.sync()
         self.displayChanged.emit()
 
@@ -1625,7 +1645,7 @@ class BridgeViewModel(QObject):
             return
         self._settings.setValue("display/screen_theme", theme)
         # A holiday sets its own screen colour, so you can't have both: picking a colour
-        # turns holidays OFF (Michael 2026-11-06). HOLIDAYS > ON brings them back.
+        # turns holidays OFF (the developer 2026-11-06). HOLIDAYS > ON brings them back.
         holidays_off = self.holidayMode != "OFF"
         if holidays_off:
             self._settings.setValue("display/holiday_mode", "OFF")
@@ -1643,7 +1663,7 @@ class BridgeViewModel(QObject):
     @Property(str, notify=holidayChanged)
     def holidayMode(self) -> str:
         try:
-            # 2.0.8: holidays are OFF until the player turns them ON (Michael 2026-11-23).
+            # 2.0.8: holidays are OFF until the player turns them ON (the developer 2026-11-23).
             # Anyone who never touched the setting has nothing saved, so they get OFF too.
             v = str(self._settings.value("display/holiday_mode", "OFF") or "OFF").upper()
         except Exception:
@@ -1755,19 +1775,7 @@ class BridgeViewModel(QObject):
             return value
         return str(value).strip().lower() not in {"0", "false", "no", "off"}
 
-    @Slot(bool)
-    def setLiveOrientationEnabled(self, enabled: bool) -> None:
-        requested = bool(enabled)
-        self._settings.setValue("setup/live_orientation_enabled", 1 if requested else 0)
-        self._settings.sync()
-        self.displayChanged.emit()
 
-    @Property(bool, notify=displayChanged)
-    def liveOrientationCompleted(self) -> bool:
-        value = self._settings.value("setup/live_orientation_completed", False)
-        if isinstance(value, bool):
-            return value
-        return str(value).strip().lower() in {"1", "true", "yes", "on"}
 
     @Slot()
     def markLiveOrientationComplete(self) -> None:
@@ -1775,18 +1783,7 @@ class BridgeViewModel(QObject):
         self._settings.sync()
         self.displayChanged.emit()
 
-    @Slot()
-    def resetLiveOrientationComplete(self) -> None:
-        self._settings.setValue("setup/live_orientation_completed", 0)
-        self._settings.sync()
-        self.displayChanged.emit()
 
-    @Slot(str)
-    def copyTextToClipboard(self, value: str) -> None:
-        try:
-            QGuiApplication.clipboard().setText(str(value or ""))
-        except Exception:
-            pass
 
     @Slot(str)
     def playUiCue(self, cue: str) -> None:
@@ -1806,24 +1803,16 @@ class BridgeViewModel(QObject):
     @Slot(int)
     def startPageHelp(self, page: int) -> None:
         try:
-            page = max(0, min(17, int(page)))
+            page = max(0, min(18, int(page)))
         except Exception:
             page = 0
         self._executor.submit(self._send_command_worker, "page_help_start", {"page": page})
 
-    @Slot(int, int)
-    def startPageHelpFromStep(self, page: int, start_step: int) -> None:
-        try:
-            page = max(0, min(17, int(page)))
-            start_step = max(0, int(start_step))
-        except Exception:
-            page, start_step = 0, 0
-        self._executor.submit(self._send_command_worker, "page_help_start", {"page": page, "start_step": start_step})
 
     @Slot(int, int, int)
     def startPageHelpSegment(self, page: int, start_step: int, end_step: int) -> None:
         try:
-            page = max(0, min(17, int(page)))
+            page = max(0, min(18, int(page)))
             start_step = max(0, int(start_step))
             end_step = max(start_step, int(end_step))
         except Exception:
@@ -1863,15 +1852,12 @@ class BridgeViewModel(QObject):
     @Slot(int, str)
     def setUiContext(self, page: int, workspace: str) -> None:
         try:
-            page = max(0, min(17, int(page)))
+            page = max(0, min(18, int(page)))
         except Exception:
             page = 0
         workspace = str(workspace or "main").strip().lower()[:80]
         self._executor.submit(self._send_command_worker, "ui_context", {"page": page, "workspace": workspace})
 
-    @Slot(bool)
-    def setWizardAudioActive(self, active: bool) -> None:
-        self._executor.submit(self._send_command_worker, "wizard_music_start" if active else "wizard_music_stop")
 
     @Slot(bool)
     def setWizardRuntimePaused(self, active: bool) -> None:
@@ -1886,45 +1872,13 @@ class BridgeViewModel(QObject):
             step = 0
         self._executor.submit(self._send_command_worker, "wizard_narrate", {"step": step})
 
-    @Slot(result=bool)
-    def pasteApiKeyFromClipboard(self) -> bool:
-        """Read the clipboard here (never through QML text) and send it to save + verify."""
-        try:
-            text = str(QGuiApplication.clipboard().text() or "").strip()
-        except Exception:
-            text = ""
-        if not text or len(text) > 400 or any(ch.isspace() for ch in text):
-            return False
-        self.saveApiKey(text)
-        return True
 
-    @Slot()
-    def narrateWizardPage1(self) -> None:
-        self._executor.submit(self._send_command_worker, "wizard_narrate_page_1")
 
-    @Slot()
-    def narrateWizardPage2(self) -> None:
-        self._executor.submit(self._send_command_worker, "wizard_narrate_page_2")
 
-    @Slot()
-    def narrateWizardPage3(self) -> None:
-        self._executor.submit(self._send_command_worker, "wizard_narrate_page_3")
 
-    @Slot()
-    def narrateWizardPage4(self) -> None:
-        self._executor.submit(self._send_command_worker, "wizard_narrate_page_4")
 
-    @Slot()
-    def narrateWizardPage5(self) -> None:
-        self._executor.submit(self._send_command_worker, "wizard_narrate_page_5")
 
-    @Slot()
-    def narrateWizardPage6(self) -> None:
-        self._executor.submit(self._send_command_worker, "wizard_narrate_page_6")
 
-    @Slot()
-    def narrateWizardPage7(self) -> None:
-        self._executor.submit(self._send_command_worker, "wizard_narrate_page_7")
 
     @Slot(str)
     def openExternalHelp(self, target: str) -> None:
@@ -1961,17 +1915,6 @@ class BridgeViewModel(QObject):
         """Open the public Elite AI Bridge support page in the user's default browser."""
         QDesktopServices.openUrl(QUrl("https://ko-fi.com/eliteaibridge"))
 
-    @Property(str, notify=displayChanged)
-    def activeMonitorLabel(self) -> str:
-        screen = self._window.screen() if self._window is not None else self._find_saved_screen()
-        if screen is None:
-            return "UNKNOWN"
-        try:
-            width, height, _ = _screen_native_metrics(screen)
-            name = screen.name() or "DISPLAY"
-            return f"{name}  {width}x{height}"
-        except Exception:
-            return "DISPLAY"
 
     @Property(str, notify=displayChanged)
     def activeMonitorName(self) -> str:
@@ -2003,16 +1946,6 @@ class BridgeViewModel(QObject):
         except Exception:
             return "UNKNOWN"
 
-    @Property(str, notify=displayChanged)
-    def activeMonitorLogicalResolution(self) -> str:
-        screen = self._window.screen() if self._window is not None else self._find_saved_screen()
-        try:
-            if screen is None:
-                return "UNKNOWN"
-            g = screen.geometry()
-            return f"{g.width()} × {g.height()}"
-        except Exception:
-            return "UNKNOWN"
 
     @Property(str, notify=displayChanged)
     def displayMode(self) -> str:
@@ -2153,19 +2086,6 @@ class BridgeViewModel(QObject):
             return
         self._executor.submit(self._send_command_worker, "sfx_set_enabled", {"key": key, "enabled": bool(enabled)})
 
-    @Slot(str, str)
-    def importSfxFile(self, key: str, fileUrl: str) -> None:
-        key = str(key or "").strip().lower()
-        if not key:
-            return
-        value = str(fileUrl or "").strip()
-        try:
-            local_path = QUrl(value).toLocalFile() if value.lower().startswith("file:") else value
-        except Exception:
-            local_path = value
-        if not local_path:
-            return
-        self._executor.submit(self._send_command_worker, "sfx_import_path", {"key": key, "path": local_path})
 
     @Slot(str)
     def testSfxEvent(self, key: str) -> None:
@@ -2199,7 +2119,7 @@ class BridgeViewModel(QObject):
     @Slot(str, str)
     def setVoiceTuning(self, field: str, value: str) -> None:
         field = str(field or "").strip().lower()
-        if field not in {"name", "pitch", "effect"}:
+        if field not in {"engine", "name", "pitch", "effect", "kokoro_install", "preview"}:
             return
         self._executor.submit(self._send_command_worker, "voice_set_tuning", {"field": field, "value": str(value or "")})
 
@@ -2220,18 +2140,6 @@ class BridgeViewModel(QObject):
         if value:
             self._executor.submit(self._send_command_worker, "setup_api_key_set", {"value": value})
 
-    @Slot(str)
-    def beginInputLearnTest(self, mode: str) -> None:
-        mode = str(mode or "").strip().upper()
-        if mode not in {"KEYBOARD", "HOTAS"}:
-            return
-        self._input_test_mode = mode
-        if mode == "HOTAS":
-            self._input_test_controller_baseline = str(self._get("controllerLastInput", "") or "").strip()
-            self._input_test_status = "HOTAS TEST ARMED // PRESS ONE BUTTON OR HAT // NOTHING WILL BE SAVED"
-        else:
-            self._input_test_status = "KEYBOARD TEST ARMED // PRESS A KEY COMBINATION // NOTHING WILL BE SAVED"
-        self.stateChanged.emit()
 
     @Slot()
     def cancelInputLearnTest(self) -> None:
@@ -2239,29 +2147,7 @@ class BridgeViewModel(QObject):
         self._input_test_status = "TEST CANCELLED // NO BINDINGS CHANGED"
         self.stateChanged.emit()
 
-    @Property(str, notify=stateChanged)
-    def inputTestMode(self): return self._input_test_mode
 
-    @Property(str, notify=stateChanged)
-    def inputTestStatus(self): return self._input_test_status
-
-    def _control_row_identity(self, row_index: int):
-        rows = list(self._get("setupControlRows", []) or [])
-        try:
-            row = rows[int(row_index)]
-        except Exception:
-            return "", ""
-        if not isinstance(row, dict):
-            return "", ""
-        # Resolve identity in Python. QML never supplies/saves the command id.
-        action = str(row.get("id") or row.get("commandId") or "").strip()
-        label = str(row.get("label") or action or "").strip()
-        return action, label
-
-    @Slot(int)
-    def beginBridgeHotkeyCaptureRow(self, row_index: int) -> None:
-        action, label = self._control_row_identity(row_index)
-        self.beginBridgeHotkeyCapture(action, label)
 
     @Slot(int)
     def bindBridgeControlRow(self, row_index: int) -> None:
@@ -2557,31 +2443,9 @@ class BridgeViewModel(QObject):
     def setSetupValue(self, name: str, value: str) -> None:
         self._executor.submit(self._send_command_worker, "setup_setting", {"name": str(name or ""), "value": str(value or "")})
 
-    @Slot(str)
-    def bindBridgeControl(self, action: str) -> None:
-        action = str(action or "").strip()
-        if not action:
-            self._state["controlCaptureStatus"] = "REMAP FAILED // EMPTY COMMAND ID"
-            self.stateChanged.emit()
-            return
-        self._pending_controller_capture = action
-        self._pending_controller_capture_deadline = time.monotonic() + 3.0
-        self._state["controlCaptureAction"] = action
-        self._state["controlCaptureStatus"] = "REMAP CLICKED // ARMING CONTROLLER CAPTURE"
-        self.stateChanged.emit()
-        self._executor.submit(self._send_command_worker, "control_bind", {"action": action})
 
-    @Slot(str)
-    def clearBridgeControl(self, action: str) -> None:
-        self._executor.submit(self._send_command_worker, "control_clear", {"action": str(action or "")})
 
-    @Slot(str)
-    def copyBridgeHotkey(self, action: str) -> None:
-        self._executor.submit(self._send_command_worker, "control_copy_hotkey", {"action": str(action or "")})
 
-    @Slot(str, str, int)
-    def setBridgeHotkey(self, action: str, display: str, vk: int) -> None:
-        self._executor.submit(self._send_command_worker, "control_set_hotkey", {"action": str(action or ""), "display": str(display or ""), "vk": int(vk)})
 
     @Slot()
     def restoreBridgeHotkeys(self) -> None:
@@ -2616,16 +2480,6 @@ class BridgeViewModel(QObject):
         self.backend.grant_foreground_permission()
         self._executor.submit(self._send_command_worker, "trade_start", payload)
 
-    @Slot(str, str, str, str)
-    def searchTradeRoutes(self, commodity: str, maxLy: str, maxLs: str, minRuns: str) -> None:
-        payload = {
-            "commodity": str(commodity or "").strip(),
-            "max_ly": str(maxLy or "100").strip(),
-            "max_ls": str(maxLs or "10000").strip(),
-            "min_runs": str(minRuns or "5").strip(),
-        }
-        self.commandRequested.emit("trade_route_search")
-        self._executor.submit(self._send_command_worker, "trade_route_search", payload)
 
     @Slot(str, str, str, str, str)
     def searchTradeRoutesLeg(self, commodity: str, maxLy: str, maxLegLy: str, maxLs: str, minRuns: str) -> None:
@@ -2697,24 +2551,6 @@ class BridgeViewModel(QObject):
         self.commandRequested.emit("colonization_project_use_index")
         self._executor.submit(self._send_command_worker, "colonization_project_use_index", {"index": idx})
 
-    @Slot(str, int, str, str, str)
-    def searchColonizationSupply(self, commodity: str, quantity: int, maxLy: str, maxLs: str, minRuns: str) -> None:
-        commodity = str(commodity or "").strip()
-        if not commodity:
-            return
-        try:
-            qty = max(1, int(quantity))
-        except Exception:
-            qty = 1
-        payload = {
-            "commodity": commodity,
-            "quantity": str(qty),
-            "max_ly": str(maxLy or "100").strip(),
-            "max_ls": str(maxLs or "10000").strip(),
-            "min_runs": str(minRuns or "1").strip(),
-        }
-        self.commandRequested.emit("colonization_find_supply")
-        self._executor.submit(self._send_command_worker, "colonization_find_supply", payload)
 
     @Slot(str, int)
     def findColonySupply(self, commodity: str, quantity: int) -> None:
@@ -2759,6 +2595,17 @@ class BridgeViewModel(QObject):
         self.commandRequested.emit("nav_plot")
         self.backend.grant_foreground_permission()
         self._executor.submit(self._send_command_worker, "nav_plot", {"destination": destination})
+
+    @Slot(str, str, str)
+    def plotRouteFor(self, destination: str, station: str, purpose: str) -> None:
+        """v146: a plot that knows the station and why (Colony / Trade), so the voice can name it."""
+        destination = str(destination or "").strip()
+        if not destination:
+            return
+        self.commandRequested.emit("nav_plot")
+        self.backend.grant_foreground_permission()
+        self._executor.submit(self._send_command_worker, "nav_plot",
+                              {"destination": destination, "station": str(station or "").strip()[:120], "purpose": str(purpose or "").strip()[:80]})
 
     @Slot(str)
     def plotMemory(self, slot: str) -> None:
@@ -3182,9 +3029,6 @@ class BridgeViewModel(QObject):
     def eliteTelemetryState(self):
         return _string(self._get("eliteTelemetryState"), "OFFLINE").upper()
 
-    @Property(bool, notify=stateChanged)
-    def eliteTelemetryConnected(self):
-        return self.eliteTelemetryState == "CONNECTED"
 
     @Property(bool, notify=stateChanged)
     def eliteControlsReady(self):
@@ -3316,10 +3160,6 @@ class BridgeViewModel(QObject):
         try: return f"{float(self._get('aiUsageTranscriptionSeconds', 0.0) or 0.0):.1f} S"
         except Exception: return "0.0 S"
 
-    @Property(int, notify=stateChanged)
-    def aiMeterSegments(self):
-        # Cosmetic activity meter, now driven by real request count rather than a fixed prototype value.
-        return max(0, min(12, self.aiCalls))
 
     @Property(str, notify=stateChanged)
     def aiModel(self): return _string(self._get("aiModel"), "gpt-5.6-luna")
@@ -3435,6 +3275,15 @@ class BridgeViewModel(QObject):
         return dict(value) if isinstance(value, dict) else {}
     @Property(bool, notify=stateChanged)
     def setupAutoChaff(self): return bool(self._get("setupAutoChaff", False))
+    @Property(str, notify=stateChanged)
+    def setupAutoHonk(self): return _string(self._get("setupAutoHonk"), "OFF")          # v174
+
+    @Property(str, notify=stateChanged)
+    def setupHonkGroup(self): return _string(self._get("setupHonkGroup"), "A")
+
+    @Property(str, notify=stateChanged)
+    def setupHonkFire(self): return _string(self._get("setupHonkFire"), "SECONDARY")
+
     @Property(str, notify=stateChanged)
     def setupAutoChaffProfile(self): return _string(self._get("setupAutoChaffProfile"), "MED")
     @Property(bool, notify=stateChanged)
@@ -3561,10 +3410,6 @@ class BridgeViewModel(QObject):
         try: return int(self._get("aiTranscriptionFailures", 0) or 0)
         except Exception: return 0
 
-    @Property(str, notify=stateChanged)
-    def aiTranscriptionSecondsText(self):
-        try: return f"{float(self._get('aiTranscriptionSeconds', 0.0) or 0.0):.1f} S"
-        except Exception: return "0.0 S"
 
     @Property(str, notify=stateChanged)
     def voiceInputMode(self): return _string(self._get("voiceInputMode"), "PTT")
@@ -3580,6 +3425,32 @@ class BridgeViewModel(QObject):
 
     @Property(str, notify=stateChanged)
     def voiceEngineMode(self): return _string(self._get("voiceEngineMode"), "AUTO")
+
+    @Property(str, notify=stateChanged)
+    def voiceKokoroState(self): return _string(self._get("voiceKokoroState"), "NO PACKAGE")
+
+    @Property(str, notify=stateChanged)
+    def voiceKokoroStatus(self): return str(self._get("voiceKokoroStatus", "") or "")
+
+    @Property(int, notify=stateChanged)
+    def voiceKokoroProgress(self):
+        try: return int(self._get("voiceKokoroProgress", -1))
+        except Exception: return -1
+
+    @Property(str, notify=stateChanged)
+    def voiceEngineNote(self): return str(self._get("voiceEngineNote", "") or "")
+
+    @Property(list, notify=stateChanged)
+    def voiceKokoroMb(self):
+        # v113: [MB done, MB total, seconds left or -1] while Kokoro's files download
+        v = self._get("voiceKokoroMb", [0, 354, -1])
+        return list(v) if isinstance(v, (list, tuple)) and len(v) >= 3 else [0, 354, -1]
+
+    @Property(str, notify=stateChanged)
+    def voiceKokoroError(self): return str(self._get("voiceKokoroError", "") or "")
+
+    @Property(str, notify=stateChanged)
+    def voicePreviewBusy(self): return str(self._get("voicePreviewBusy", "") or "")
 
     @Property(str, notify=stateChanged)
     def voiceName(self): return _string(self._get("voiceName"), "-")
@@ -3612,6 +3483,83 @@ class BridgeViewModel(QObject):
     @Property(str, notify=stateChanged)
     def voiceLevel(self): return _string(self._get("voiceLevel"), "MED")
 
+    # v143: bHaptics vest vibration level (OFF / LOW / MED / HIGH)
+    @Property(str, notify=stateChanged)
+    def hapticsLevel(self): return _string(self._get("hapticsLevel"), "MED")
+
+    @Property(str, notify=stateChanged)
+    def hapticsSound(self): return _string(self._get("hapticsSound"), "ACTION")
+
+    @Property(bool, notify=stateChanged)
+    def hapticsEnabled(self): return bool(self._get("hapticsEnabled"))
+
+    @Slot(bool)
+    def setHapticsEnabled(self, on: bool) -> None:     # v154: the VEST switch
+        on = bool(on)
+        self._state["hapticsEnabled"] = on
+        self.stateChanged.emit()
+        self._executor.submit(self._send_command_worker, "haptics_enabled", {"on": "on" if on else "off"})
+
+    @Property("QVariantMap", notify=stateChanged)
+    def hapticsPlayer(self):                           # v171: {"state": RUNNING / NOT FOUND / UNKNOWN, "devices": [...]}
+        v = self._get("hapticsPlayer")
+        return v if isinstance(v, dict) else {"state": "UNKNOWN", "devices": []}
+
+    @Property(int, notify=stateChanged)
+    def hapticsStrength(self):
+        try:
+            return max(10, min(100, int(self._get("hapticsStrength") or 100)))
+        except Exception:
+            return 100
+
+    @Slot(int)
+    def setHapticsStrength(self, value: int) -> None:  # v159: vest strength slider
+        try:
+            value = max(10, min(100, int(value)))
+        except Exception:
+            return
+        self._state["hapticsStrength"] = value
+        self.stateChanged.emit()
+        self._executor.submit(self._send_command_worker, "haptics_strength", {"strength": str(value)})
+
+    @Property(int, notify=stateChanged)
+    def hapticsSens(self):
+        try:
+            v = int(self._get("hapticsSens") or 3)
+        except Exception:
+            v = 3
+        return v if 1 <= v <= 5 else 3
+
+    @Slot(int)
+    def setHapticsSens(self, value: int) -> None:      # v153: vest sound sensitivity 1-5
+        try:
+            value = int(value)
+        except Exception:
+            return
+        if not 1 <= value <= 5:
+            return
+        self._state["hapticsSens"] = value
+        self.stateChanged.emit()
+        self._executor.submit(self._send_command_worker, "haptics_sens", {"sens": str(value)})
+
+    @Slot(str)
+    def setHapticsSound(self, mode: str) -> None:
+        mode = str(mode or "").strip().upper()
+        if mode not in ("OFF", "ACTION", "ALWAYS"):
+            return
+        self._state["hapticsSound"] = mode
+        self.stateChanged.emit()
+        self._executor.submit(self._send_command_worker, "haptics_sound", {"mode": mode})
+
+    @Slot(str)
+    def setHapticsLevel(self, level: str) -> None:
+        level = str(level or "").strip().upper()
+        if level not in ("OFF", "LOW", "MED", "HIGH"):
+            return
+        self._state["hapticsLevel"] = level
+        self.stateChanged.emit()
+        self._executor.submit(self._send_command_worker, "haptics_level", {"level": level})
+
     @Property(str, notify=stateChanged)
     def voiceAttentionMode(self): return _string(self._get("voiceAttentionMode"), "IMPORTANT")
 
@@ -3620,30 +3568,12 @@ class BridgeViewModel(QObject):
         try: return int(self._get("voiceVolume", 0) or 0)
         except Exception: return 0
 
-    @Property(str, notify=stateChanged)
-    def voiceSpeedText(self):
-        try: return f"{float(self._get('voiceSpeed', 1.0) or 1.0):.2f}X"
-        except Exception: return "1.00X"
 
     @Property(float, notify=stateChanged)
     def voiceMicLevel(self):
         try: return max(0.0, min(1.0, float(self._get("voiceMicLevel", 0.0) or 0.0)))
         except Exception: return 0.0
 
-    @Property(int, notify=stateChanged)
-    def voiceMicSegments(self): return max(0, min(12, int(round(self.voiceMicLevel * 12))))
-
-    @Property(str, notify=stateChanged)
-    def voiceInputStatus(self): return _string(self._get("voiceInputStatus"), "-")
-
-    # one-button mic check (listen 5 s, level, and the words when an AI key is set)
-    @Property(str, notify=stateChanged)
-    def micCheckState(self): return _string(self._get("micCheckState"), "IDLE")
-
-    @Property(int, notify=stateChanged)
-    def micCheckSecondsLeft(self):
-        try: return int(self._get("micCheckSecondsLeft", 0) or 0)
-        except Exception: return 0
 
     @Property(str, notify=stateChanged)
     def micCheckResult(self): return str(self._get("micCheckResult", "") or "")
@@ -4435,11 +4365,6 @@ class BridgeViewModel(QObject):
         jumps = self.routeJumps
         return "--" if jumps < 0 else str(jumps)
 
-    @Property(str, notify=stateChanged)
-    def navRouteState(self):
-        if not self.navArmed:
-            return "OFF"
-        return "ACTIVE" if self.destination != "NO ROUTE" else "READY"
 
     @Slot(str, result=str)
     def levelColor(self, level: str) -> str:
@@ -4513,10 +4438,13 @@ if __name__ == "__main__":
                 except Exception:
                     pass
 
-    splash = BootSplash(boot_screen)   # 2.0.0: the boot screen is drawn in code; no background image
-    splash.showFullScreen()
-    splash.raise_()
-    app.processEvents()
+    # v180 : the Lab skips the boot screen ("it's getting old"). Installed copies keep it.
+    splash = None
+    if not _is_lab_build():
+        splash = BootSplash(boot_screen)   # 2.0.0: the boot screen is drawn in code; no background image
+        splash.showFullScreen()
+        splash.raise_()
+        app.processEvents()
 
     backend = BackendProcess()
     try:
@@ -4533,7 +4461,8 @@ if __name__ == "__main__":
     qml_file = _resource_path(Path("frontend") / "qml" / "Main.qml")
     engine.load(QUrl.fromLocalFile(str(qml_file)))
     if not engine.rootObjects():
-        splash.close()
+        if splash is not None:
+            splash.close()
         vm.shutdown()
         raise SystemExit(2)
 
@@ -4544,7 +4473,8 @@ if __name__ == "__main__":
         window.showFullScreen()
     else:
         window.showMaximized()
-    splash.set_main_window(window)
+    if splash is not None:
+        splash.set_main_window(window)
 
     def boot_ready() -> bool:
         try:
@@ -4556,13 +4486,14 @@ if __name__ == "__main__":
         except Exception:
             return False
 
-    splash.set_ready_probe(boot_ready)
+    if splash is not None:
+        splash.set_ready_probe(boot_ready)
 
     # The main window is already visible behind the CRT screen. Keep the boot
     # animation alive until the Bridge has actually connected and the voice engine
     # has finished its warm-up, but never trap a degraded startup behind the splash.
     def keep_splash_on_top():
-        if splash.isVisible() and window.isVisible():
+        if splash is not None and splash.isVisible() and window.isVisible():
             splash.raise_()
 
     splash_stack_timer = QTimer()
@@ -4570,15 +4501,19 @@ if __name__ == "__main__":
     splash_stack_timer.timeout.connect(keep_splash_on_top)
     # BootSplash uses WA_DeleteOnClose. Stop the timer before Qt destroys the
     # widget so a queued timeout cannot call methods on a deleted C++ object.
-    splash.destroyed.connect(splash_stack_timer.stop)
-    splash_stack_timer.start()
+    if splash is not None:
+        splash.destroyed.connect(splash_stack_timer.stop)
+        splash_stack_timer.start()
 
     # Wizard voice timing (LAB): tell QML once the splash has squeezed to a dot and
     # faded away, plus a short beat, so the wizard's first line starts on a clear
     # screen. The splash closes itself (WA_DeleteOnClose), so destroyed fires then.
     # Safety: never hold the wizard back longer than 40 s.
-    splash.destroyed.connect(lambda *_: QTimer.singleShot(500, vm.markBootSplashDone))
-    QTimer.singleShot(40000, vm.markBootSplashDone)
+    if splash is not None:
+        splash.destroyed.connect(lambda *_: QTimer.singleShot(500, vm.markBootSplashDone))
+        QTimer.singleShot(40000, vm.markBootSplashDone)
+    else:
+        QTimer.singleShot(800, vm.markBootSplashDone)   # Lab: no boot screen to wait for
 
     exit_code = app.exec()
     splash_stack_timer.stop()

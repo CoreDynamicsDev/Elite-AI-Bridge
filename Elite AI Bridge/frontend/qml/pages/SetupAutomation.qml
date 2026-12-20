@@ -23,7 +23,7 @@ Item {
     readonly property real rowH: Math.max(56 * s, Math.min(84 * s, bodyH / 12.5))
 
     component Blurb: Text {
-        color: Theme.plateText; opacity: 0.85; font.family: Theme.labelFont; font.pixelSize: Math.max(10, 16 * au.s); wrapMode: Text.WordWrap; lineHeight: 1.1
+        color: Theme.plateText; opacity: 0.85; font.family: Theme.labelFont; font.pixelSize: Math.max(Theme.minNote, 16 * au.s); wrapMode: Text.WordWrap; lineHeight: 1.1
     }
     // one setting: name, one plain line, ON / OFF rocker on the right
     component SettingRow: Item {
@@ -46,8 +46,9 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width - rk.width - 20 * au.s - sr.ind
             spacing: 3 * au.s
-            Text { text: sr.name; color: Theme.plateText; font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(11, 19 * au.s); font.letterSpacing: 2 * au.s }
-            Text { visible: sr.height >= 40; width: parent.width; wrapMode: Text.WordWrap; text: sr.line; color: Theme.plateText; opacity: 0.7; font.family: Theme.labelFont; font.pixelSize: Math.max(9, 14 * au.s) }
+            Text { id: srName; text: sr.name; color: Theme.plateText; font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(12, 19 * au.s); font.letterSpacing: 2 * au.s }
+            Text { visible: sr.height >= srName.height + font.pixelSize * 1.2 + 6 * au.s; width: parent.width; wrapMode: Text.WordWrap; text: sr.line
+                   maximumLineCount: Math.max(1, Math.floor((sr.height - srName.height - 6 * au.s) / (font.pixelSize * 1.2))); elide: Text.ElideRight; color: Theme.plateText; opacity: 0.7; font.family: Theme.labelFont; font.pixelSize: Math.max(Theme.minNote, 14 * au.s) }
         }
         OnOffPair {
             id: rk
@@ -80,7 +81,7 @@ Item {
             width: parent.width - x - mrk.width - 32 * au.s
             spacing: 3 * au.s
             Text { text: "MASTER // " + mr.name; color: mr.on ? Theme.ok : Theme.plateText; font.family: Theme.labelFont; font.weight: Font.Bold; font.pixelSize: Math.max(12, 21 * au.s); font.letterSpacing: 2.5 * au.s }
-            Text { visible: mr.height >= 46; width: parent.width; wrapMode: Text.WordWrap; text: mr.line; color: Theme.plateText; opacity: 0.75; font.family: Theme.labelFont; font.pixelSize: Math.max(9, 14 * au.s) }
+            Text { visible: mr.height >= 46; width: parent.width; wrapMode: Text.WordWrap; text: mr.line; color: Theme.plateText; opacity: 0.75; font.family: Theme.labelFont; font.pixelSize: Math.max(Theme.minNote, 14 * au.s) }
         }
         OnOffPair {
             id: mrk
@@ -98,7 +99,23 @@ Item {
         screwSize: 13 * au.s
         Dymo { x: 26 * au.s; y: 14 * au.s; text: sec.title }
         Blurb { id: sb; x: 26 * au.s; y: 56 * au.s; width: sec.width - 52 * au.s; text: sec.blurb }
-        Column { id: holder; x: 26 * au.s; y: sb.y + sb.height + 4 * au.s; width: sec.width - 52 * au.s }
+        // v174: rows scroll when they don't fit (small windows, AUTO HONK added); nothing is shrunk
+        Flickable {
+            id: secFlick
+            readonly property real roomH: sec.height - y - 12 * au.s
+            readonly property bool more: holder.height > roomH + 1
+            x: 26 * au.s; y: sb.y + sb.height + 4 * au.s; width: sec.width - 52 * au.s
+            height: more ? roomH - Math.max(Theme.minNote, 13 * au.s) - 6 * au.s : roomH   // room for the hint line
+            contentHeight: holder.height; clip: true; boundsBehavior: Flickable.StopAtBounds
+            interactive: more
+            Column { id: holder; width: secFlick.width }
+        }
+        Text {
+            visible: secFlick.interactive && !secFlick.atYEnd
+            anchors.right: parent.right; anchors.rightMargin: 30 * au.s; y: secFlick.y + secFlick.height + 2 * au.s
+            text: "\u25BC SCROLL FOR MORE"; color: Theme.info; font.family: Theme.labelFont
+            font.pixelSize: Math.max(Theme.minNote, 13 * au.s); font.letterSpacing: 2 * au.s
+        }
     }
 
     // ================================================================= LEFT: docking + launch
@@ -118,6 +135,68 @@ Item {
         x: 0; y: dockPlate.height + au.g; width: au.colW; height: au.bodyH - y
         title: "STARTUP, LAUNCH + CALLOUTS"
         blurb: "Clear + Jump after launch turns itself off when you close the Bridge."
+        // v174: AUTO HONK (discovery scanner after a jump)
+        Item {
+            width: parent.width; height: au.rowH
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - honkSel.width - 20 * au.s
+                spacing: 3 * au.s
+                Text { id: hkN1; text: "AUTO HONK"; color: Theme.plateText; font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(12, 19 * au.s); font.letterSpacing: 2 * au.s }
+                Text { width: parent.width; wrapMode: Text.WordWrap; elide: Text.ElideRight
+                       visible: au.rowH >= hkN1.height + font.pixelSize * 1.2 + 6 * au.s
+                       maximumLineCount: Math.max(1, Math.floor((au.rowH - hkN1.height - 6 * au.s) / (font.pixelSize * 1.2)))
+                       text: "Fires the discovery scanner after a jump. NEW: only systems you haven't been to."
+                       color: Theme.plateText; opacity: 0.7; font.family: Theme.labelFont; font.pixelSize: Math.max(Theme.minNote, 14 * au.s) }
+            }
+            SelectorRow {
+                id: honkSel
+                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                options: ["OFF", "NEW", "EVERY"]
+                buttonWidth: 96 * au.s; buttonHeight: 46 * au.s; textScale: 1.7     // v177: readable
+                currentIndex: Math.max(0, ["OFF", "NEW", "EVERY"].indexOf(String(bridge.setupAutoHonk || "OFF")))
+                onPicked: (i) => { bridge.setSetupValue("auto_honk", ["OFF", "NEW", "EVERY"][i]); au.notice("AUTO HONK", ["OFF", "NEW SYSTEMS ONLY", "EVERY JUMP"][i], "info") }
+            }
+        }
+        Item {
+            // v179: hangs off AUTO HONK like the AI rows hang off their master switch
+            id: honkScanRow
+            width: parent.width; height: au.rowH
+            readonly property bool live: String(bridge.setupAutoHonk || "OFF") !== "OFF"
+            readonly property real ind: 44 * au.s
+            opacity: live ? 1 : 0.45
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#3a3730"; opacity: 0.7 }
+            Rectangle { x: 16 * au.s; y: -6 * au.s; width: 3 * au.s; height: parent.height / 2 + 6 * au.s; color: honkScanRow.live ? Theme.ok : "#4a473e"; opacity: honkScanRow.live ? 0.55 : 1 }
+            Rectangle { x: 16 * au.s; anchors.verticalCenter: parent.verticalCenter; width: 18 * au.s; height: 3 * au.s; color: honkScanRow.live ? Theme.ok : "#4a473e"; opacity: honkScanRow.live ? 0.55 : 1 }
+            Column {
+                x: honkScanRow.ind
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - honkFire.width - honkGroup.width - 34 * au.s - honkScanRow.ind
+                spacing: 3 * au.s
+                Text { id: hkN2; text: "HONK WITH FIRE GROUP + TRIGGER"; color: Theme.plateText; font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(12, 19 * au.s); font.letterSpacing: 2 * au.s }
+                Text { width: parent.width; wrapMode: Text.WordWrap; elide: Text.ElideRight
+                       visible: au.rowH >= hkN2.height + font.pixelSize * 1.2 + 6 * au.s
+                       maximumLineCount: Math.max(1, Math.floor((au.rowH - hkN2.height - 6 * au.s) / (font.pixelSize * 1.2)))
+                       text: "Where the scanner is in Fire Groups. Give it its own trigger: heat sinks fire in Analysis too."
+                       color: Theme.plateText; opacity: 0.7; font.family: Theme.labelFont; font.pixelSize: Math.max(Theme.minNote, 14 * au.s) }
+            }
+            ListPicker {
+                id: honkGroup
+                anchors.right: honkFire.left; anchors.rightMargin: 14 * au.s; anchors.verticalCenter: parent.verticalCenter
+                width: 196 * au.s; height: 46 * au.s
+                options: [["A", "A"], ["B", "B"], ["C", "C"], ["D", "D"], ["E", "E"], ["F", "F"], ["G", "G"], ["H", "H"]]
+                value: String(bridge.setupHonkGroup || "A")
+                onPicked: (v) => { bridge.setSetupValue("honk_group", v); au.notice("SCANNER FIRE GROUP", v, "info") }
+            }
+            SelectorRow {
+                id: honkFire
+                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                options: ["1", "2"]
+                buttonWidth: 60 * au.s; buttonHeight: 46 * au.s; textScale: 1.9
+                currentIndex: String(bridge.setupHonkFire || "SECONDARY") === "PRIMARY" ? 0 : 1
+                onPicked: (i) => { bridge.setSetupValue("honk_fire", i === 0 ? "PRIMARY" : "SECONDARY"); au.notice("SCANNER TRIGGER", i === 0 ? "1 // PRIMARY FIRE" : "2 // SECONDARY FIRE", "info") }
+            }
+        }
         SettingRow {
             name: "SESSION DEBRIEF AT STARTUP"
             line: "The ship voice sums up your last game session once when the Bridge starts. The full debrief is on Commander > DEBRIEF."
@@ -166,15 +245,15 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width - chaffSel.width - 20 * au.s
                 spacing: 3 * au.s
-                Text { text: "HOW EASILY CHAFF FIRES"; color: Theme.plateText; font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(11, 19 * au.s); font.letterSpacing: 2 * au.s }
+                Text { text: "HOW EASILY CHAFF FIRES"; color: Theme.plateText; font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(12, 19 * au.s); font.letterSpacing: 2 * au.s }
                 Text { width: parent.width; wrapMode: Text.WordWrap; text: "Low saves chaff, high fires sooner. Medium suits most fights."
-                       color: Theme.plateText; opacity: 0.7; font.family: Theme.labelFont; font.pixelSize: Math.max(9, 14 * au.s) }
+                       color: Theme.plateText; opacity: 0.7; font.family: Theme.labelFont; font.pixelSize: Math.max(Theme.minNote, 14 * au.s) }
             }
             SelectorRow {
                 id: chaffSel
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                 options: ["LOW", "MEDIUM", "HIGH"]
-                buttonWidth: 98 * au.s; buttonHeight: 46 * au.s
+                buttonWidth: 112 * au.s; buttonHeight: 46 * au.s; textScale: 1.7
                 currentIndex: ["LOW", "MED", "HIGH"].indexOf(String(bridge.setupAutoChaffProfile || "MED"))
                 onPicked: (i) => bridge.setSetupValue("auto_chaff_profile", ["LOW", "MED", "HIGH"][i])
             }
@@ -209,7 +288,7 @@ Item {
             x: 26 * au.s; y: deck.keyY; width: deck.width - deck.cancelW - 120 * au.s; height: deck.keyH
             verticalAlignment: Text.AlignVCenter; wrapMode: Text.WordWrap
             text: "Changes save straight away. CANCEL stops anything the Bridge is doing right now."
-            color: Theme.plateText; opacity: 0.8; font.family: Theme.labelFont; font.pixelSize: Math.max(10, 17 * au.s)
+            color: Theme.plateText; opacity: 0.8; font.family: Theme.labelFont; font.pixelSize: Math.max(Theme.minNote, 17 * au.s)
         }
         Item {
             x: deck.width - deck.cancelW - 40 * au.s; y: deck.keyY; width: deck.cancelW; height: deck.keyH
