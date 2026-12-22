@@ -59,6 +59,156 @@ except Exception as _anyscreen_exc:  # never stop the Bridge over it
     print(f"[ANYSCREEN] unavailable: {_anyscreen_exc}", flush=True)
 import supporter_codes as _supporter_codes   # 2.0.8: signed supporter codes, checked offline
 import achievements as _achievements         # 2.0.8: hexagon achievement patches, counted on this PC
+import spansh_trade as _spansh               # v191: Spansh trade planner, backup for Find Routes
+import eddb2_trade as _eddb2                 # v193: eddb2 loop planner, first source when the commander saved a key
+import local_market as _local                # v195: last resort, the Bridge's own EDDN market cache + star positions
+
+# ---- v193 (the developer 2026-12-21: "add it everywhere that it would need it") ---------------------
+# Every market lookup in the Bridge (Colony FIND SUPPLY / NEXT STEP, named routes, best-trade scans,
+# mining sell prices, the AI's search_market tool, Any Screen) goes through
+# legacy.MarketSearchEngine.search, which asks Ardent then EDData. They run the same software and
+# went down together on 2026-12-20. When both fail or find nothing, the same search now asks Spansh.
+# A 6 s check of Ardent/EDData is remembered for 5 minutes, so while they are down searches skip
+# straight to Spansh instead of waiting out their timeouts.
+_MARKET_PROBE = {"t": 0.0, "up": True}
+_MARKET_PROBE_LOCK = threading.Lock()
+
+
+def _market_clients_up(clients) -> bool:
+    with _MARKET_PROBE_LOCK:
+        if time.time() - _MARKET_PROBE["t"] < 300:
+            return _MARKET_PROBE["up"]
+        up = False
+        for client in clients or []:
+            label = str(getattr(client, "source_label", "") or "").lower()
+            path, params = (("/system/name/Sol/commodity/name/gold/nearby/exports", {"minVolume": 1, "maxDistance": 20, "maxDaysAgo": 7})
+                            if "ardent" in label else ("/system/name/Sol", None))
+            try:
+                client._get_json(path, params=params, timeouts=(6,))
+                up = True
+                break
+            except Exception:
+                continue
+        _MARKET_PROBE.update(t=time.time(), up=up)
+        return up
+
+
+_legacy_market_search = legacy.MarketSearchEngine.search
+
+# v196 LAB ONLY (the developer: "a test scroll field where i can choose which source to pull data from on
+# the trading screen"): Trade page MARKET SOURCE picker. AUTO = the normal order. Any other pick asks only
+# that source, with no fallback, so each source can be tested alone. Ignored outside Lab builds.
+# Kept in memory: back to AUTO on every start.
+_LAB_SOURCES = ("AUTO", "EDDB2", "ARDENT", "SPANSH", "LOCAL")
+_LAB_SOURCE = {"pick": "AUTO"}
+
+
+def _lab_source() -> str:
+    if str(os.environ.get("EAB_CHANNEL", "")).strip().upper() != "LAB":
+        return "AUTO"
+    return _LAB_SOURCE["pick"]
+
+
+def _market_search_one_source(self, pick, system_name, commodity, mode, min_volume, max_distance, max_days,
+                              exclude_carriers, local_market=None, origin_coords=None):
+    """LAB: ask only the picked source (no fallback)."""
+    self.last_provider_errors = []
+    self.last_note = f"LAB: market source forced to {pick}."
+    if pick == "EDDB2":
+        key = _eddb2_key_get()
+        if not key:
+            raise RuntimeError("LAB source EDDB2: no eddb2 key saved (Setup > Status > DATA KEY)")
+        rows = _eddb2.best_rows(key, system_name, commodity, mode, min_volume, max_distance, max_days)
+        if rows and getattr(self, "_needs_coords", False):
+            store = _local.positions(getattr(self, "cache", None))
+            if store is None:
+                raise RuntimeError("LAB source EDDB2: no place to keep star positions")
+            rows = _eddb2.add_positions(key, system_name, rows, store, lookup=_spansh.system_positions)
+    elif pick == "ARDENT":
+        rows = _legacy_market_search(self, system_name, commodity, mode, min_volume, max_distance, max_days,
+                                     exclude_carriers, local_market=local_market, origin_coords=origin_coords) or []
+        if str(getattr(self, "last_provider", "")) == "EDDN local fallback":
+            raise RuntimeError("LAB source ARDENT: Ardent and EDData both failed (" + " | ".join(getattr(self, "last_provider_errors", []) or []) + ")")
+        return rows
+    elif pick == "SPANSH":
+        rows = _spansh.market_rows(system_name, commodity, mode, min_volume, max_distance, max(1, int(max_days or 7)) * 86400)
+    else:
+        rows = _local.market_rows(getattr(self, "cache", None), system_name, legacy.market_commodity_key(commodity), mode,
+                                  min_volume, max_distance, max_days, exclude_carriers, origin=origin_coords)
+    self.last_provider = pick
+    return rows
+
+
+def _market_search_with_spansh(self, system_name, commodity, mode, min_volume, max_distance, max_days,
+                               exclude_carriers, local_market=None, origin_coords=None):
+    rows, error = [], None
+    pick = _lab_source()
+    if pick != "AUTO":
+        return _market_search_one_source(self, pick, system_name, commodity, mode, min_volume, max_distance, max_days,
+                                         exclude_carriers, local_market=local_market, origin_coords=origin_coords)
+    # v193b (the developer: "make it the primary while we test it long term"): with a saved eddb2 key,
+    # eddb2 answers first.
+    # v197: route finders (marked _needs_coords) pair stations by position; eddb2's price lists have
+    # none, so their rows get star positions from eddb2's nearby-systems list (kept for good locally)
+    key = _eddb2_key_get()
+    if key:
+        try:
+            rows = _eddb2.best_rows(key, system_name, commodity, mode, min_volume, max_distance, max_days)
+            if rows and getattr(self, "_needs_coords", False):
+                store = _local.positions(getattr(self, "cache", None))
+                rows = _eddb2.add_positions(key, system_name, rows, store, lookup=_spansh.system_positions) if store is not None else []
+        except Exception as exc:
+            rows = []
+            self.last_provider_errors = [f"eddb2: {exc}"]
+        if rows:
+            self.last_provider = "EDDB2"
+            self.last_note = "Prices from eddb2."
+            return rows
+    if _market_clients_up(getattr(self, "clients", [])):
+        try:
+            rows = _legacy_market_search(self, system_name, commodity, mode, min_volume, max_distance, max_days,
+                                         exclude_carriers, local_market=local_market, origin_coords=origin_coords) or []
+        except Exception as exc:
+            error = exc
+        # both services failed = the engine falls back to your current system only; that's not enough
+        if rows and str(getattr(self, "last_provider", "")) != "EDDN local fallback":
+            return rows
+    try:
+        backup = _spansh.market_rows(system_name, commodity, mode, min_volume, max_distance,
+                                     max(1, int(max_days or 7)) * 86400)
+    except Exception as exc:
+        backup = []
+        self.last_provider_errors = list(getattr(self, "last_provider_errors", []) or []) + [f"Spansh: {exc}"]
+    if backup:
+        try:   # Spansh answers carry star positions; keep them for the local search
+            store = _local.positions(getattr(self, "cache", None))
+            for r in backup:
+                if store is not None and r.get("system_x") is not None:
+                    store.add(r.get("system"), (r["system_x"], r["system_y"], r["system_z"]))
+        except Exception:
+            pass
+        self.last_provider = "SPANSH"
+        self.last_note = "Ardent and EDData had nothing; prices from Spansh."
+        return backup
+    # v195 (the developer: "if we need to build the last resort do it now"): every online source had
+    # nothing; answer from markets the Bridge has heard on EDDN while running (patchy, so last)
+    try:
+        local = _local.market_rows(getattr(self, "cache", None), system_name, legacy.market_commodity_key(commodity), mode,
+                                   min_volume, max_distance, max_days, exclude_carriers, origin=origin_coords)
+    except Exception as exc:
+        local = []
+        self.last_provider_errors = list(getattr(self, "last_provider_errors", []) or []) + [f"local: {exc}"]
+    if local:
+        self.last_provider = "LOCAL"
+        self.last_note = "Every online source was down; prices from the markets this Bridge has heard while running."
+        return local
+    if error is not None:
+        raise error
+    return rows
+
+
+legacy.MarketSearchEngine.search = _market_search_with_spansh
+legacy.EDDNListener._run = lambda self: _local.listener_run(self, legacy)   # v195: also keeps star positions
 _ACH = None                                  # the Achievements tracker; BridgeHost makes it
 
 # ---- Elite journal folder (2.0.8, GitHub issue #8) ---------------------------------------
@@ -692,7 +842,7 @@ class _QmlEliteState(legacy.EliteState):
 
     # v140: bHaptics vest effects from game events and status changes (optional; needs bHaptics Player)
     _QML_SOUND_WINDOW = {"boost": 8.0, "sco_start": 8.0, "launch": 8.0, "auto_launch": 6.0, "jump": 10.0, "arrival": 6.0,
-                         "drop": 5.0, "supercruise": 8.0, "touchdown": 4.0, "glide_start": 6.0}   # v158: longer 
+                         "drop": 5.0, "supercruise": 8.0, "touchdown": 4.0, "glide_start": 6.0}   # v158: longer (the developer)
 
     def _qml_vest(self, name):
         try:
@@ -5172,7 +5322,7 @@ def _debrief_session(events, end_balance=None):
         lines.append({"label": "COLONY DELIVERIES", "value": f"{colony_loads} LOAD{'S' if colony_loads != 1 else ''} // {colony_tons:,} T // {_debrief_short(earned['colony'])} CR"})
     elif colony_loads:
         lines.append({"label": "COLONY DELIVERIES", "value": f"{colony_loads} LOAD{'S' if colony_loads != 1 else ''} // {colony_tons:,} T"})
-    if colony_tons and dur > 600:                     # v176:  "tons hauled on Debrief"
+    if colony_tons and dur > 600:                     # v176: the developer: "tons hauled on Debrief"
         lines.append({"label": "HAULED PER HOUR", "value": f"{int(round(colony_tons * 3600 / dur)):,} T // {colony_loads * 3600 / dur:.1f} LOADS"})
     if kills or earned["bounties"]:
         lines.append({"label": "COMBAT", "value": f"{kills} KILLS // {_debrief_short(earned['bounties'])} CR"})
@@ -5279,6 +5429,20 @@ def _debrief_session(events, end_balance=None):
     }
 
 
+def _debrief_journal_time(key):
+    """v190: when a journal started, from its name. Elite named journals Journal.YYMMDDHHMMSS.01.log
+    before 2021 and Journal.YYYY-MM-DDTHHMMSS.01.log since. Sorting the names as text put the old
+    ones last (a 2020 journal looked newer than a 2026 one), so sessions are ordered by this instead."""
+    import datetime as _dtm
+    stem = key.split(".", 1)[1] if "." in key else key
+    for fmt in ("%Y-%m-%dT%H%M%S", "%y%m%d%H%M%S"):
+        try:
+            return _dtm.datetime.strptime(stem, fmt)
+        except Exception:
+            continue
+    return _dtm.datetime.min
+
+
 def _debrief_sessions(journal_dir):
     """Group journal files into game sessions (one per game launch, .01/.02 parts together)."""
     groups = {}
@@ -5286,7 +5450,7 @@ def _debrief_sessions(journal_dir):
         key = f.name.rsplit(".", 2)[0]
         groups.setdefault(key, []).append(f)
     out = []
-    for key in sorted(groups):
+    for key in sorted(groups, key=lambda k: (_debrief_journal_time(k), k)):
         files = groups[key]
         try:
             if sum(p.stat().st_size for p in files) < 2000:
@@ -6768,6 +6932,9 @@ def build_live_snapshot(app: legacy.BridgeApp) -> dict[str, Any]:
         "tradeBestBusy": trade_best_busy,
         "tradeBestStatus": trade_best_status,
         "tradeBestRows": trade_best_rows,
+        "eddb2KeySet": bool(_eddb2_key_get()),
+        "labMarketSource": _lab_source(),
+        "eddb2KeyStatus": str(getattr(best_host, "eddb2_key_status", "") or "") if best_host is not None else "",
         "tradeCommodity": trade_commodity,
         "tradeCommodityOptions": commodity_options,
         "tradeConfiguredCargo": configured_cargo,
@@ -7237,7 +7404,7 @@ def _qml_win_clipboard_set(text, deadline):
 class HeadlessBridgeApp(legacy.BridgeApp):
     """Run .95 unchanged as the engine while suppressing its legacy windows."""
 
-    # v146 : when the Bridge plotted the route from Colony or Trade it knows the station and
+    # v146 (the developer): when the Bridge plotted the route from Colony or Trade it knows the station and
     # why, so "Route plotted to X." gets one more sentence naming it. Five ways of saying it, in turn.
     _QML_STOP_LINES = {
         "buy": ("Look for {st}.", "Heading for {st} to buy {item}.", "Your stop is {st}, for the {item}.",
@@ -9266,7 +9433,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
                                                                "Stop and search done. We're clear."]),
                             kind="SCAN", key="stop-search-clear", cooldown=60)
 
-    # ---- 2.1 (Lab v106): Dock key without the boost (Dec 12: "i like that, but i can see
+    # ---- 2.1 (Lab v106): Dock key without the boost (the developer, Dec 12: "i like that, but i can see
     # where it can cause other people issues if they like to fly in themselves"). Setup > Automation >
     # DOCK KEY BOOSTS IN. On (default) = .95 as before: boost, coast, throttle 0, request, up to 3
     # boosts on a Distance denial. Off = request docking only: no boost, throttle left alone, and a
@@ -9325,7 +9492,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
             pass
 
     # ---- 2.1 (Lab v106): colony trips-left callouts ---------------------------------------------
-    #  Dec 12: "does the bridge ever call out ... how many trips left in colony". The Colony
+    # the developer, Dec 12: "does the bridge ever call out ... how many trips left in colony". The Colony
     # page already shows ~N TRIPS LEFT (engine pace: remaining tons / average of the last 6
     # deliveries). After a delivery the voice now says it too. Elite sends ColonisationConstructionDepot
     # about a second after ColonisationContribution, so the callout waits 5 s for the new totals, and
@@ -9442,7 +9609,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
                             kind="COLONY", key=key, cooldown=0)
             return
         level = "HIGH"
-        # the item just delivered first. (Dec 12: 824 t Ceramic Composites + an 86 t CMM top-up
+        # the item just delivered first. (the developer, Dec 12: 824 t Ceramic Composites + an 86 t CMM top-up
         # was called "44 more loads of CMM": the main item is the one with the most tons this stop, and
         # any item that's now finished is named.)
         item_text = ""
@@ -9520,7 +9687,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
         self._voice_say(level, text, kind="COLONY", key=key, cooldown=0)
         self._qml_colony_pace_say(mid, pace, n if known else None)
 
-    # (Dec 12: "tell the commander what pace they currently have. like your averaging 2.3
+    # (the developer, Dec 12: "tell the commander what pace they currently have. like your averaging 2.3
     # runs an hr, about 35 hrs left") TALKATIVE only, its own line after the delivery callout, every
     # 5th delivery or once an hour. Loop time is the engine's (last 6 deliveries, gaps under 2 min or
     # over 4 h left out); hours left = the same loads count as the LOADS line x the average loop.
@@ -9888,7 +10055,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
         return detail, _QmlHttpError(getattr(exc, "url", ""), exc.code, getattr(exc, "msg", ""), getattr(exc, "hdrs", None),
                                      _io.BytesIO(detail.encode("utf-8")))
 
-    # v119 (Dec 13: an accidental PTT press "and the ai voice started naming off all commands i
+    # v119 (the developer, Dec 13: an accidental PTT press "and the ai voice started naming off all commands i
     # could say for a long time"). A near-silent recording came back as the v111 spelling hint itself, so
     # the AI explained every command. Near-silent clips are not sent; a transcript that is just the hint
     # read back is dropped. Either way the result is empty: "no speech recognized", no AI call.
@@ -10673,7 +10840,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
             self.native_command_status = "Auto Honk: " + ("system scanned." if got else "no scan reported.")
             self._native_command_log(f"AUTO HONK {'DONE' if got else 'NO SCAN'} | {system} | group {group} {fire.lower()}")
             if not got:
-                # v178 (group A secondary was his heat sink): don't fire the wrong thing every jump.
+                # v178 (the developer: group A secondary was his heat sink): don't fire the wrong thing every jump.
                 self._qml_honk_paused = (group, fire)
                 trig = "primary" if fire == "PRIMARY" else "secondary"
                 self._qml_say_command(f"No discovery scan from fire group {group}, {trig} fire. Auto honk is paused. "
@@ -11849,6 +12016,23 @@ class HeadlessBridgeApp(legacy.BridgeApp):
     # stations whose pads fit the ship you're flying and only ranked planetary ports lower.
     # Every route search (best trade, commodity routes, colony loops) and the Colonization
     # WHERE TO BUY list go through this.
+    # ---- v193: named routes say when their prices came from Spansh (the patched market search) ----
+    def _trade_loop_search_complete(self, result, error, anchor, commodity, cargo, min_loops, switch_threshold):
+        super()._trade_loop_search_complete(result, error, anchor, commodity, cargo, min_loops, switch_threshold)
+        prov = (result or {}).get("providers") or {}
+        both = (str(prov.get("buy")) + str(prov.get("sell"))).upper()
+        try:   # v198: named route searches leave a line in the log too (they didn't)
+            self._native_set_status(f"Route search // {commodity} from {anchor} // "
+                                    + (f"failed: {error}" if error else f"{len(((result or {}).get('rows') or []))} routes // buy {prov.get('buy')} / sell {prov.get('sell')}"))
+        except Exception:
+            pass
+        if not error and "EDDB2" in both:
+            self.loop_search_status = "ROUTES FROM EDDB2 // " + str(self.loop_search_status)
+        elif not error and "LOCAL" in both:
+            self.loop_search_status = "ROUTES FROM MARKETS THIS BRIDGE HEARD (ALL ONLINE SOURCES DOWN) // " + str(self.loop_search_status)
+        elif not error and "SPANSH" in both:
+            self.loop_search_status = "ROUTES FROM SPANSH (ARDENT + EDDATA DOWN) // " + str(self.loop_search_status)
+
     def _qml_trade_filters(self):
         host = getattr(self, "_qml_host", None)
         ov = dict(getattr(host, "setup_overrides", {}) or {}) if host is not None else {}
@@ -12493,7 +12677,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
             return False
 
     # ---- v114: colony DELIVER (Transfer All at a construction site) ------------------------------
-    #  Dec 13, with screenshots: "it appears that when i land, i'm auto selected on
+    # the developer, Dec 13, with screenshots: "it appears that when i land, i'm auto selected on
     # construction services, but that might be different ... so we need a way to home to
     # construction services ... go down until it stops, for me 21 times down got to exit ... then
     # up one, right two, that should be transfer all" ... "it stays on transfer all, but it makes the
@@ -12508,7 +12692,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
 
     def _qml_docked_at_build_site(self):
         """(True, name) only when docked at the site of the colony project the Bridge is tracking.
-         Dec 13: "the button should only light up to sell all, when your back at the home site."
+        the developer, Dec 13: "the button should only light up to sell all, when your back at the home site."
         Any other construction site or station is refused, even one that would take the cargo."""
         s = self.state_data
         if not s.flag("Docked"):
@@ -12612,13 +12796,13 @@ class HeadlessBridgeApp(legacy.BridgeApp):
         if not self._wait_for(lambda: gui() != 0, 5.0, 0.05):
             raise RuntimeError("construction services didn't open (Elite still shows the cockpit menu); nothing else was pressed.")
         self._native_command_log(f"Colony Deliver | construction services open (GuiFocus {gui()})")
-        # v119 (Dec 13, after a miss right after a Bridge restart: "i do think we need more wait
+        # v119 (the developer, Dec 13, after a miss right after a Bridge restart: "i do think we need more wait
         # time for the construction page to open before going down"). If the list isn't ready, some
         # downs are swallowed, the cursor stops in the list, and Right lands on RENAME FACILITY.
         time.sleep(self._QML_DELIVER_OPEN_WAIT)
         self._native_command_log(f"Colony Deliver | waited {self._QML_DELIVER_OPEN_WAIT:.1f} s for the construction page")
         self.native_command_status = "Deliver: moving to TRANSFER ALL..."
-        # v114b: faster downs ("the down arrows can go a bit faster ... i usually hold down").
+        # v114b: faster downs (the developer: "the down arrows can go a bit faster ... i usually hold down").
         # Still separate taps: a key held by software doesn't repeat the way a real held key does.
         for _ in range(int(self._QML_DELIVER_DOWNS)):
             self._native_tap(down, self._QML_DELIVER_DOWN_PAUSE)
@@ -12787,7 +12971,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
     # (Clear + Jump mass-lock boosts, Dock approach boosts), so a boost while you're facing a station
     # is never a surprise. The lines take turns; the key waits a moment so the warning comes first.
     # The BOOST key you press yourself is not announced. Quiet and Balanced are unchanged.
-    # v136 ("it only needs to be the first time in a series"): one warning per run, on the
+    # v136 (the developer: "it only needs to be the first time in a series"): one warning per run, on the
     # first boost only; the line changes from run to run.
     _QML_BOOST_FIRST = {"clear": ("Mass locked. Boosting clear.", "Boost coming. Hold on.", "Hold on. Boosting out.", "Here we go. Boosting clear."),
                         "dock": ("Boosting in.", "Boost coming. Hold on.", "Hold on. Boosting in.")}
@@ -14643,6 +14827,7 @@ SETUP_OVERRIDE_DEFAULTS = {
     # 2.0.8: the Elite journal folder the player picked in Setup > Status ("" = find it)
     "journal_dir": "",
     "supporter_code": "",
+    "supporter_codes": [],   # v188: every code pasted (one per year or tier)
     # v110: the last 10 supporter code entries for the support file (time, result, reason, serial,
     # tier, name, flags). Never the code itself: support files get posted publicly.
     "supporter_log": [],
@@ -15223,6 +15408,49 @@ def _verify_openai_api_key(app, value: str):
         return False, ("Verification failed: " + detail)[:360]
 
 
+# ---- v193 (the developer 2026-12-21): optional eddb2 market data key. Kept like the OpenAI key:
+# Windows user environment (EDDB2_API_KEY) + this process, never the settings file or support files.
+_EDDB2_REG_CHECK = {"t": 0.0}
+
+
+def _eddb2_key_get() -> str:
+    v = str(os.environ.get("EDDB2_API_KEY") or "").strip()
+    if v or os.name != "nt":
+        return v
+    # no key in this process: look in the registry at most once a minute (the state is read 4x a second)
+    if time.time() - _EDDB2_REG_CHECK["t"] < 60:
+        return ""
+    _EDDB2_REG_CHECK["t"] = time.time()
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Environment") as key:
+            v = str(winreg.QueryValueEx(key, "EDDB2_API_KEY")[0] or "").strip()
+        if v:
+            os.environ["EDDB2_API_KEY"] = v
+        return v
+    except Exception:
+        return ""
+
+
+def _eddb2_key_store(value: str):
+    """Save the key for this Windows user, or remove it when value is empty."""
+    value = str(value or "").strip()
+    if value:
+        os.environ["EDDB2_API_KEY"] = value
+    else:
+        os.environ.pop("EDDB2_API_KEY", None)
+    if os.name == "nt":
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Environment", 0, winreg.KEY_SET_VALUE) as key:
+            if value:
+                winreg.SetValueEx(key, "EDDB2_API_KEY", 0, winreg.REG_SZ, value)
+            else:
+                try:
+                    winreg.DeleteValue(key, "EDDB2_API_KEY")
+                except FileNotFoundError:
+                    pass
+
+
 def _set_windows_user_api_key(value: str):
     value = str(value or "").strip()
     if not value:
@@ -15246,7 +15474,7 @@ def _set_windows_user_api_key(value: str):
             raise RuntimeError(f"Could not save the API key for this Windows user: {exc}")
 
 
-# ---- 2.1 (Lab v106): PC specs in the support file (Dec 12: "pulls pc specs when it creates the
+# ---- 2.1 (Lab v106): PC specs in the support file (the developer, Dec 12: "pulls pc specs when it creates the
 # log file so we know if they are on an i3 or HDD"). Read once when a support file is made, never while
 # flying. Windows registry + one short PowerShell call for drive types; every field falls back to "?".
 # No serial numbers, user names or network details.
@@ -15449,8 +15677,43 @@ def _frontend_setting(group, key, default="?"):
         return default
 
 
+# ---- v188 (the developer 2026-12-20): a SUPPORTER badge for each year given, tiers from the total
+# of all years. Every code pasted is kept ("supporter_codes"); "supporter_code" stays the newest
+# one so older parts (and older builds reading the same settings) still work.
+def _supporter_code_list(overrides) -> list:
+    o = overrides or {}
+    codes = [str(c) for c in (o.get("supporter_codes") or []) if str(c or "").strip()]
+    one = str(o.get("supporter_code") or "")
+    if one and one not in codes:
+        codes.append(one)
+    return codes
+
+
+def _supporter_newest(entries):
+    """entries: [(code, read_code result)] that checked out. Newest = latest year, then highest serial."""
+    return max(entries, key=lambda e: (int(e[1].get("year") or 0), int(e[1].get("serial") or 0))) if entries else None
+
+
+def _supporter_add_code(overrides, code, got) -> None:
+    """Keep this code beside the others; the same serial replaces its older copy."""
+    kept = []
+    for c in _supporter_code_list(overrides):
+        try:
+            g = _supporter_codes.read_code(c)
+        except Exception:
+            continue
+        if g.get("ok") and int(g.get("serial") or -1) != int(got.get("serial") or -2):
+            kept.append((c, g))
+    kept.append((code, got))
+    overrides["supporter_codes"] = [c for c, _ in kept][:40]
+    overrides["supporter_code"] = _supporter_newest(kept)[0]
+
+
 def _supporter_section_text(overrides, patch_setting=None) -> str:
     lines = ["SUPPORTER CODE"]
+    codes = _supporter_code_list(overrides)
+    if len(codes) > 1:
+        lines.append(f"Codes kept: {len(codes)} (one per year or tier; the newest is shown next)")
     code = str((overrides or {}).get("supporter_code") or "")
     if code:
         try:
@@ -15620,13 +15883,36 @@ class BridgeHost:
 
     def _supporter_snapshot(self) -> dict:
         """2.0.8: what the saved supporter code says. Checked once per code, then cached."""
-        code = str(self.setup_overrides.get("supporter_code") or "")
-        cached_code, got = getattr(self, "_supporter_cache", (None, None))
-        if code != cached_code:
-            got = _supporter_codes.read_code(code) if code else {"ok": False}
-            self._supporter_cache = (code, got)
+        codes = tuple(_supporter_code_list(self.setup_overrides))
+        cached_codes, agg = getattr(self, "_supporter_cache", (None, None))
+        if codes != cached_codes or not isinstance(agg, dict):
+            good = []
+            for c in codes:
+                try:
+                    g = _supporter_codes.read_code(c)
+                except Exception:
+                    g = {"ok": False}
+                if g.get("ok"):
+                    good.append((c, g))
+            newest = _supporter_newest(good)
+            agg = dict(newest[1]) if newest else {"ok": False}
+            if good:
+                best = max(good, key=lambda e: int(e[1].get("tier") or 0))[1]
+                agg["tier"] = int(best.get("tier") or 0)
+                agg["tierName"] = str(best.get("tierName") or "")
+                for f in ("testPilot", "founding", "allAccess", "patchTest"):
+                    agg[f] = any(bool(g.get(f)) for _, g in good)
+                agg["flags"] = 0
+                for _, g in good:
+                    agg["flags"] |= int(g.get("flags") or 0)
+                agg["years"] = sorted({int(g.get("year") or 0) for _, g in good}, reverse=True)
+                agg["testPilotYears"] = sorted({int(g.get("year") or 0) for _, g in good if g.get("testPilot")}, reverse=True)
+            self._supporter_cache = (codes, agg)
+        got = agg
         ok = bool(got and got.get("ok"))
         return {
+            "supporterYears": list(got.get("years") or []) if ok else [],
+            "supporterTestPilotYears": list(got.get("testPilotYears") or []) if ok else [],
             "supporterOk": ok,
             "supporterName": str(got.get("name") or "") if ok else "",
             "supporterTier": int(got.get("tier") or 0) if ok else 0,
@@ -15876,6 +16162,7 @@ class BridgeHost:
         """
         app = self.app
         engine = legacy.MarketSearchEngine([app.ardent_client, app.eddata_client], app.eddn_cache)
+        engine._needs_coords = True     # v193b: pairs buy + sell by distance; eddb2 rows have no coordinates
         required_volume = int(cargo_tons) * int(min_loops)
         try:
             local_market = app._local_market_snapshot_for_search(commodity)
@@ -16014,6 +16301,14 @@ class BridgeHost:
                 rows = app.market_search_engine.search(
                     system, commodity, "BUY", 1, self.COLONY_SUPPLY_MAX_LY, 14, True,
                     local_market=local_market, origin_coords=getattr(app.state_data, "system_pos", None))
+                # v193: the market search falls back to Spansh by itself; say so on the list
+                prov = str(getattr(app.market_search_engine, "last_provider", ""))
+                source = {"SPANSH": " // FROM SPANSH", "LOCAL": " // FROM MARKETS THIS BRIDGE HEARD", "EDDB2": " // FROM EDDB2"}.get(prov, "")
+                if source:
+                    try:
+                        app._native_set_status(f"Colony supply // {commodity} // {prov.title()} source: {len(rows or [])} stations")
+                    except Exception:
+                        pass
                 # Trade page LANDING PAD and STATIONS filters apply here too (2026-11-05)
                 hidden = 0
                 try:
@@ -16047,7 +16342,7 @@ class BridgeHost:
                     self._colony_place_fill(rows_out[-1], r)      # 2.1 (Lab v105): what kind of place, which body
                 self.colony_supply_rows = rows_out
                 hid = f" // {hidden} HIDDEN BY TRADE FILTERS" if hidden else ""
-                self.colony_supply_status = (f"{len(rows_out)} STATIONS SELL {commodity.upper()} // NEAREST FIRST // YOU NEED {int(need):,} T{hid}"
+                self.colony_supply_status = (f"{len(rows_out)} STATIONS SELL {commodity.upper()} // NEAREST FIRST // YOU NEED {int(need):,} T{hid}{source}"
                                              if rows_out else f"NO STATIONS FOUND SELLING {commodity.upper()} WITHIN {self.COLONY_SUPPLY_MAX_LY} LY{hid}")
             except Exception as exc:
                 self.colony_supply_rows = []
@@ -16060,7 +16355,7 @@ class BridgeHost:
         threading.Thread(target=worker, daemon=True, name="ColonySupplySearch").start()
 
     # ---- 2.1 (Lab v105): NEXT RUN says what kind of place the buy station is, and which body ----
-    #  Dec 12: hauling Ceramic Composites from a station, nothing in the Bridge said it
+    # the developer, Dec 12: hauling Ceramic Composites from a station, nothing in the Bridge said it
     # was a planet base or which planet it was on. The market search already brings the station
     # type and its distance from the star; the body comes from the journal (places you've been)
     # or from EDSM's stations list for that system (body name, and latitude / longitude for surface
@@ -17379,7 +17674,7 @@ class BridgeHost:
         self._qml_wrong_cargo_voice(wrong)
 
     def _qml_wrong_cargo_voice(self, wrong):
-        """v172 ("I just bought the wrong cargo and she didn't say anything; the Bridge saw it"):
+        """v172 (the developer: "I just bought the wrong cargo and she didn't say anything; the Bridge saw it"):
         say it once when something the site doesn't need comes aboard. The first look after start only
         notes what's already there, so an old load doesn't nag on every start."""
         now = set(wrong)
@@ -17402,6 +17697,143 @@ class BridgeHost:
         except Exception:
             pass
 
+    # ---- v191 (the developer 2026-12-21): Spansh as the backup for Find Routes --------------
+    # Ardent and EDData run the same software and went down together on 2026-12-20, so a
+    # search that finds nothing there now asks Spansh (separate software, no key needed).
+    def _spansh_start_station(self):
+        sd = getattr(self.app, "state_data", None)
+        station = str(getattr(sd, "station", "") or "").strip()
+        system = str(getattr(sd, "system", "") or "").strip()
+        if station and station != "-" and system and system != "-" and not _spansh.is_construction_site(station):
+            return system, station, getattr(sd, "market_id", None)
+        best = None
+        for meta in (getattr(sd, "station_metadata", {}) or {}).values():
+            if not isinstance(meta, dict) or not meta.get("station") or not meta.get("system"):
+                continue
+            if _spansh.is_construction_site(meta.get("station")):
+                continue          # v192: no market there; use the last real station
+            key = (str(meta.get("system")) == system, str(meta.get("timestamp") or ""))
+            if best is None or key > best[0]:
+                best = (key, meta)
+        if best:
+            m = best[1]
+            return str(m.get("system")), str(m.get("station")), m.get("market_id")
+        return None, None, None
+
+    def _best_eddb2(self, anchor, cargo, max_start_ly, max_leg_ly, max_ls, legality, min_runs=1):
+        """Fill trade_best_pairs from eddb2 loops. Returns True when it found routes."""
+        key = _eddb2_key_get()
+        sd = getattr(self.app, "state_data", None)
+        with self.trade_best_lock:
+            self.trade_best_status = "ASKING EDDB2 FOR LOOPS NEAR " + str(anchor).upper()
+        try:
+            pad, stations = self.app._qml_trade_filters()
+        except Exception:
+            pad, stations = "SHIP", "ALL"
+        ship = str(getattr(sd, "ship", "") or "").lower().replace(" ", "")
+        size = "L" if (pad == "L" or (pad == "SHIP" and ship in _spansh.LARGE_SHIPS)) else ("M" if pad in ("M", "SHIP") else "S")
+        if pad == "ANY":
+            size = "S"
+        try:
+            jump = float(getattr(sd, "max_jump_range", 0) or 0) or 20.0
+        except Exception:
+            jump = 20.0
+        try:
+            cache = getattr(self, "_eddb2_id64", {})
+            sid = cache.get(str(anchor).lower())
+            if not sid:
+                sid = _eddb2.system_id64(key, anchor)
+                cache[str(anchor).lower()] = sid
+                self._eddb2_id64 = cache
+            answer = _eddb2.loops(key, sid, radius_ly=max_start_ly, cargo=cargo, jump_range=jump, pad=size,
+                                  max_hop_ly=max_leg_ly, planetary=(stations != "SPACE"),
+                                  restricted=not str(legality).upper().startswith("LEGAL"), min_runs=min_runs)
+            rows = _eddb2.loops_to_pairs(answer, cargo, max_ls, min_runs)[:100]
+            err = ""
+        except Exception as exc:
+            rows, err = [], str(exc)
+        try:
+            self.app._native_set_status(f"Trade search // eddb2 from {anchor}: " + (f"{len(rows)} loops" if not err else err))
+        except Exception:
+            pass
+        if not rows:
+            return False
+        with self.trade_best_lock:
+            self.trade_best_pairs = rows
+            top = rows[0]
+            self.trade_best_status = (f"ROUTES FROM EDDB2 // {top.get('commodity','?').upper()} // "
+                                      f"{int(top.get('profit_per_load') or 0):,} CR/LOAD // {len(rows)} RESULTS")
+        return True
+
+    def _market_services_up(self):
+        """Quick check (6 s each) that Ardent or EDData answers a real market search.
+        Shared with every market lookup and remembered for 5 minutes (v193)."""
+        return _market_clients_up([c for c in (getattr(self.app, "ardent_client", None), getattr(self.app, "eddata_client", None)) if c is not None])
+
+    def _best_spansh_fallback(self, cargo, max_leg_ly, max_ls, legality, origin_coords, why):
+        """Fill trade_best_pairs from Spansh. Returns True when it found routes."""
+        system, station, market_id = self._spansh_start_station()
+        if not station:
+            with self.trade_best_lock:
+                self.trade_best_pairs = []
+                self.trade_best_status = "MARKET SERVICES DOWN // DOCK ONCE SO THE BACKUP (SPANSH) HAS A STARTING STATION"
+            return False
+        with self.trade_best_lock:
+            self.trade_best_status = f"ARDENT + EDDATA FOUND NOTHING // ASKING SPANSH FROM {station.upper()}"
+        try:
+            pad, stations = self.app._qml_trade_filters()
+        except Exception:
+            pad, stations = "SHIP", "ALL"
+        ship = str(getattr(getattr(self.app, "state_data", None), "ship", "") or "").lower().replace(" ", "")
+        large = pad == "L" or (pad == "SHIP" and ship in _spansh.LARGE_SHIPS)
+        try:
+            hops = _spansh.plan(system, station, market_id, cargo=cargo, max_hop_ly=max_leg_ly or 30, large_pad=large,
+                                planetary=(stations != "SPACE"), prohibited=not str(legality).upper().startswith("LEGAL"))
+            rows = _spansh.hops_to_pairs(hops, cargo, origin_coords, max_ls)[:100]
+        except Exception as exc:
+            rows, err = [], str(exc)
+        else:
+            err = ""
+        try:
+            self.app._native_set_status(f"Trade search // {why} // Spansh backup from {station}: "
+                                        + (f"{len(rows)} routes" if not err else err))
+        except Exception:
+            pass
+        with self.trade_best_lock:
+            self.trade_best_pairs = rows
+            if rows:
+                top = rows[0]
+                self.trade_best_status = (f"ROUTES FROM SPANSH (ARDENT + EDDATA DOWN) // {top.get('commodity','?').upper()} // "
+                                          f"{int(top.get('profit_per_load') or 0):,} CR/LOAD // {len(rows)} RESULTS")
+            else:
+                self.trade_best_status = ("MARKET SERVICES DOWN // ARDENT, EDDATA AND SPANSH HAVE NOTHING RIGHT NOW // TRY AGAIN LATER"
+                                          if err else "NO ROUTES FROM SPANSH EITHER // TRY MORE LY OR LS")
+        return bool(rows)
+
+    def _best_local(self, anchor, cargo, min_runs, max_start_ly, max_leg_ly, legality, origin_coords):
+        """v195: last resort for ANY // BEST OVERALL: markets this Bridge heard on EDDN. True when it found routes."""
+        try:
+            rows = _local.best_pairs(getattr(self.app, "eddn_cache", None), anchor, cargo, min_runs, max_start_ly, max_leg_ly,
+                                     max_days=2, legal_only=str(legality).upper().startswith("LEGAL"), origin=origin_coords)
+        except Exception as exc:
+            rows = []
+            try:
+                self.app._native_set_status(f"Trade search // local markets failed: {exc}")
+            except Exception:
+                pass
+        try:
+            self.app._native_set_status(f"Trade search // markets this Bridge heard: {len(rows)} routes")
+        except Exception:
+            pass
+        if not rows:
+            return False
+        with self.trade_best_lock:
+            self.trade_best_pairs = rows
+            top = rows[0]
+            self.trade_best_status = (f"ROUTES FROM MARKETS THIS BRIDGE HEARD (ONLINE SOURCES DOWN) // {str(top.get('commodity','?')).upper()} // "
+                                      f"{int(top.get('profit_per_load') or 0):,} CR/LOAD // {len(rows)} RESULTS")
+        return True
+
     def _run_best_trade_search(self, anchor, cargo, min_runs, max_start_ly, max_leg_ly, max_ls, legality, rare_mode, origin_coords):
         with self.trade_best_lock:
             if self.trade_best_busy:
@@ -17412,9 +17844,44 @@ class BridgeHost:
 
         def worker():
             try:
+                # v196 LAB: Trade page MARKET SOURCE picker; one source only, no fallback
+                pick = _lab_source()
+                if pick == "EDDB2":
+                    if not _eddb2_key_get():
+                        with self.trade_best_lock:
+                            self.trade_best_status = "LAB SOURCE EDDB2 // NO KEY SAVED // SETUP > STATUS > DATA KEY"
+                    elif not self._best_eddb2(anchor, cargo, max_start_ly, max_leg_ly, max_ls, legality, min_runs):
+                        with self.trade_best_lock:
+                            self.trade_best_status = "LAB SOURCE EDDB2 // NO ROUTES // " + str(self.trade_best_status)
+                    return
+                if pick == "SPANSH":
+                    self._best_spansh_fallback(cargo, max_leg_ly, max_ls, legality, origin_coords, "LAB source SPANSH")
+                    return
+                if pick == "LOCAL":
+                    if not self._best_local(anchor, cargo, min_runs, max_start_ly, max_leg_ly, legality, origin_coords):
+                        with self.trade_best_lock:
+                            self.trade_best_pairs = []
+                            self.trade_best_status = "LAB SOURCE LOCAL // NO ROUTES IN THE MARKETS THIS BRIDGE HAS HEARD YET"
+                    return
+                # v193: the commander's own eddb2 key = eddb2 first (fast, recent prices)
+                if pick == "AUTO" and _eddb2_key_get() and self._best_eddb2(anchor, cargo, max_start_ly, max_leg_ly, max_ls, legality, min_runs):
+                    return
+                # v191: both services down (Ardent + EDData, Dec 2026): skip the slow 40-commodity scan
+                if pick == "AUTO" and not self._market_services_up():
+                    if not self._best_spansh_fallback(cargo, max_leg_ly, max_ls, legality, origin_coords, "Ardent and EDData not answering"):
+                        self._best_local(anchor, cargo, min_runs, max_start_ly, max_leg_ly, legality, origin_coords)
+                    return
                 reports, provider, provider_errors = self._best_commodity_reports()
+                if not reports and pick == "ARDENT":
+                    with self.trade_best_lock:
+                        self.trade_best_pairs = []
+                        self.trade_best_status = "LAB SOURCE ARDENT // NO COMMODITY LIST FROM ARDENT OR EDDATA" + ((" // " + " | ".join(provider_errors).upper()) if provider_errors else "")
+                    return
                 if not reports:
-                    raise RuntimeError("No commodity catalog was returned by the market-data providers" + ((" // "+" | ".join(provider_errors)) if provider_errors else ""))
+                    if not self._best_spansh_fallback(cargo, max_leg_ly, max_ls, legality, origin_coords,
+                                               "no commodity list from Ardent or EDData" + ((" (" + " | ".join(provider_errors) + ")") if provider_errors else "")):
+                        self._best_local(anchor, cargo, min_runs, max_start_ly, max_leg_ly, legality, origin_coords)
+                    return
                 required=cargo*min_runs; candidates=[]
                 for r in reports:
                     name=str(r.get("commodityName") or r.get("commodity") or r.get("name") or "").strip()
@@ -17480,6 +17947,19 @@ class BridgeHost:
                     if len(checked)<40: checked.extend(scored[60:120])
                     scored=checked
                 rows=scored[:100]
+                if not rows:
+                    if pick == "ARDENT":   # v198 LAB: Ardent only means no Spansh either (found in the developer's test)
+                        with self.trade_best_lock:
+                            self.trade_best_pairs = []
+                            self.trade_best_status = "LAB SOURCE ARDENT // NO ROUTES FROM ARDENT OR EDDATA"
+                        try:
+                            self.app._native_set_status("Trade search // LAB source ARDENT // no routes from Ardent or EDData")
+                        except Exception:
+                            pass
+                        return
+                    # v191: nothing from Ardent/EDData (down, or nothing near): ask Spansh before giving up
+                    self._best_spansh_fallback(cargo, max_leg_ly, max_ls, legality, origin_coords, "no routes from Ardent or EDData")
+                    return
                 with self.trade_best_lock:
                     self.trade_best_pairs=rows
                     if rows:
@@ -17548,7 +18028,7 @@ class BridgeHost:
 
                 if self.path == "/command":
                     command = str(data.get("command") or "").strip().lower()
-                    allowed = {"dock", "launch", "clear", "cancel", "nav_plot", "nav_memory_plot", "nav_memory_set", "nav_memory_capture", "combat_mode", "combat_enter", "combat_leave", "combat_threat", "combat_powerplant", "combat_best_target", "combat_egress", "combat_toggle_pips", "combat_toggle_subsystem", "combat_res_low", "combat_res_std", "combat_res_high", "combat_res_haz", "combat_res_all", "combat_res_plot", "combat_res_plot_index", "combat_fighter_1", "combat_fighter_2", "combat_fighter_recall", "combat_wing_target_1", "combat_wing_target_2", "combat_wing_target_3", "combat_navlock_1", "combat_navlock_2", "combat_navlock_3", "combat_firegroup_next", "trade_buy", "trade_sell", "trade_start", "trade_pause", "trade_config", "trade_route_search", "trade_route_use_index", "trade_best_search", "trade_best_use_index", "trade_learn_recent", "trade_trip_reset", "colonization_project_use_index", "colonization_find_supply", "colony_deliver", "colonization_supply_search", "save_data", "journal", "diagnostic", "cmdr_refresh", "mic_test", "hearing_test", "mic_hearing_check", "voice_test", "haptics_test", "haptics_level", "haptics_sound", "haptics_sens", "haptics_enabled", "haptics_strength", "haptics_probe", "wizard_ptt_test", "ptt_map", "voice_toggle_input_mode", "voice_cycle_level", "voice_cycle_attention", "voice_set_attention", "ai_cycle_tool_mode", "ai_toggle_smart_auto", "ai_toggle_launch_rule", "ai_approve", "ai_reject", "clear_rules", "ai_usage_reset", "audio_rescan", "setup_preflight", "setup_binds", "setup_api_key_set", "setup_api_key_verify", "setup_setting", "achievement_note", "station_refuel", "station_repair", "station_rearm", "deck_boost", "control_bind", "control_bind_row", "control_clear", "control_clear_row", "control_cancel", "control_copy_hotkey", "control_set_hotkey", "control_clear_hotkey", "control_restore_hotkeys", "control_keyboard_capture_begin", "control_keyboard_capture_end", "control_conflict_ack", "ui_cue", "wizard_open", "wizard_close", "wizard_music_start", "wizard_music_stop", "wizard_runtime_gate", "wizard_narrate", "wizard_narrate_page_1", "wizard_narrate_page_2", "wizard_narrate_page_3", "wizard_narrate_page_4", "wizard_narrate_page_5", "wizard_narrate_page_6", "wizard_narrate_page_7", "page_help_start", "page_help_stop", "orientation_intro", "orientation_stopped", "orientation_complete", "ui_context", "sfx_select", "sfx_set_enabled", "sfx_import_path", "sfx_test", "sfx_reset", "audio_set_level", "audio_set_device", "voice_set_tuning",
+                    allowed = {"dock", "launch", "clear", "cancel", "nav_plot", "nav_memory_plot", "nav_memory_set", "nav_memory_capture", "combat_mode", "combat_enter", "combat_leave", "combat_threat", "combat_powerplant", "combat_best_target", "combat_egress", "combat_toggle_pips", "combat_toggle_subsystem", "combat_res_low", "combat_res_std", "combat_res_high", "combat_res_haz", "combat_res_all", "combat_res_plot", "combat_res_plot_index", "combat_fighter_1", "combat_fighter_2", "combat_fighter_recall", "combat_wing_target_1", "combat_wing_target_2", "combat_wing_target_3", "combat_navlock_1", "combat_navlock_2", "combat_navlock_3", "combat_firegroup_next", "trade_buy", "trade_sell", "trade_start", "trade_pause", "trade_config", "trade_route_search", "trade_route_use_index", "trade_best_search", "trade_best_use_index", "trade_learn_recent", "trade_trip_reset", "colonization_project_use_index", "colonization_find_supply", "colony_deliver", "colonization_supply_search", "save_data", "journal", "diagnostic", "cmdr_refresh", "mic_test", "hearing_test", "mic_hearing_check", "voice_test", "haptics_test", "haptics_level", "haptics_sound", "haptics_sens", "haptics_enabled", "haptics_strength", "haptics_probe", "wizard_ptt_test", "ptt_map", "voice_toggle_input_mode", "voice_cycle_level", "voice_cycle_attention", "voice_set_attention", "ai_cycle_tool_mode", "ai_toggle_smart_auto", "ai_toggle_launch_rule", "ai_approve", "ai_reject", "clear_rules", "ai_usage_reset", "audio_rescan", "setup_preflight", "setup_binds", "setup_api_key_set", "setup_api_key_verify", "setup_eddb2_key", "lab_market_source", "setup_setting", "achievement_note", "station_refuel", "station_repair", "station_rearm", "deck_boost", "control_bind", "control_bind_row", "control_clear", "control_clear_row", "control_cancel", "control_copy_hotkey", "control_set_hotkey", "control_clear_hotkey", "control_restore_hotkeys", "control_keyboard_capture_begin", "control_keyboard_capture_end", "control_conflict_ack", "ui_cue", "wizard_open", "wizard_close", "wizard_music_start", "wizard_music_stop", "wizard_runtime_gate", "wizard_narrate", "wizard_narrate_page_1", "wizard_narrate_page_2", "wizard_narrate_page_3", "wizard_narrate_page_4", "wizard_narrate_page_5", "wizard_narrate_page_6", "wizard_narrate_page_7", "page_help_start", "page_help_stop", "orientation_intro", "orientation_stopped", "orientation_complete", "ui_context", "sfx_select", "sfx_set_enabled", "sfx_import_path", "sfx_test", "sfx_reset", "audio_set_level", "audio_set_device", "voice_set_tuning",
                                "mining_fg_a", "mining_fg_b", "mining_fg_c", "mining_fg_d", "mining_fg_e", "mining_reset", "mining_collector", "mining_plot_ring",
                                "debrief_say_this", "debrief_say_last"}
                     if command not in allowed:
@@ -17619,6 +18099,10 @@ class BridgeHost:
                             self._json(400, {"ok": False, "error": "voice attention must be OFF, IMPORTANT, or MOST"})
                             return
                         item["value"] = value
+                    if command == "setup_eddb2_key":
+                        item["value"] = str(data.get("value") or "").strip()[:200]   # v193: kept in memory only
+                    if command == "lab_market_source":
+                        item["value"] = str(data.get("value") or "AUTO").strip().upper()[:12]
                     if command == "setup_api_key_set":
                         # Preserve the secret value through the HTTP command queue.
                         # v0.30.07 accepted the command but forgot to copy `value`
@@ -17780,7 +18264,7 @@ class BridgeHost:
                             if key in data:
                                 item[key] = str(data.get(key) or "").strip()[:20]
                     if command == "trade_route_search":
-                        for key in ("commodity", "max_ly", "max_ls", "min_runs"):
+                        for key in ("commodity", "max_ly", "max_leg_ly", "max_ls", "min_runs"):   # v193: max_leg_ly was dropped
                             if key in data:
                                 item[key] = str(data.get(key) or "").strip()[:80]
                     if command == "trade_best_search":
@@ -18916,13 +19400,14 @@ class BridgeHost:
                                 if not value:
                                     self._supporter_error = ""
                                     self.setup_overrides[name] = ""
+                                    self.setup_overrides["supporter_codes"] = []   # v188: REMOVE clears every code
                                     _supporter_log_add(self.setup_overrides, "REMOVED", value, {})
                                     self._save_setup_overrides()
                                 else:
                                     got = _supporter_codes.read_code(value)
                                     if got.get("ok"):
                                         self._supporter_error = ""
-                                        self.setup_overrides[name] = value
+                                        _supporter_add_code(self.setup_overrides, value, got)   # v188: kept beside the others
                                         _supporter_log_add(self.setup_overrides, "ACCEPTED", value, got)
                                         self._save_setup_overrides()
                                         print(f"[SUPPORTER] code accepted // {got.get('tierName')} {got.get('year')} // serial {got.get('serial')}", flush=True)
@@ -19445,6 +19930,33 @@ class BridgeHost:
                     self.app.loop_search_prefer_orbital_var.set(True)
                     self.app.trade_loop_status = f"COLONY SUPPLY TARGET // {commodity} // {cargo:,} T"
                     self.app.trade_loop_search_run()
+                elif command == "lab_market_source":
+                    # v196 LAB: Trade page MARKET SOURCE picker
+                    v = str(item.get("value") or "AUTO").upper()
+                    if v in _LAB_SOURCES and _lab_source() is not None:
+                        _LAB_SOURCE["pick"] = v
+                        self.app._native_set_status(f"LAB market source // {v}" + (" (normal order)" if v == "AUTO" else " only, no fallback"))
+                elif command == "setup_eddb2_key":
+                    # v193: check the key with one cheap eddb2 search, then save it for this Windows user
+                    value = str(item.get("value") or "").strip()
+                    if not value:
+                        try:
+                            _eddb2_key_store("")
+                            self.eddb2_key_status = "REMOVED // FIND ROUTES USES THE OTHER SOURCES"
+                        except Exception as exc:
+                            self.eddb2_key_status = f"COULD NOT REMOVE THE KEY: {exc}"
+                    else:
+                        self.eddb2_key_status = "CHECKING THE KEY WITH EDDB2..."
+
+                        def _eddb2_check(candidate=value):
+                            try:
+                                _eddb2.check_key(candidate)
+                                _eddb2_key_store(candidate)
+                                self.eddb2_key_status = "KEY WORKS // FIND ROUTES ASKS EDDB2 FIRST"
+                                self.app._native_set_status("eddb2 key saved for this Windows user")
+                            except Exception as exc:
+                                self.eddb2_key_status = "KEY NOT SAVED // " + str(exc).upper()
+                        threading.Thread(target=_eddb2_check, daemon=True, name="Eddb2KeyCheck").start()
                 elif command == "trade_route_search":
                     commodity = str(item.get("commodity") or self.app.trade_loop_commodity_var.get() or "").strip()
                     try: max_ly = max(5, min(500, int(float(item.get("max_ly") or 100))))
@@ -19753,6 +20265,14 @@ class BridgeHost:
         self.start_http()
         self.app = HeadlessBridgeApp()
         self.app._qml_host = self
+        try:   # v193b: the named route finder pairs stations by coordinates; eddb2's market rows have none
+            self.app.loop_search_engine._needs_coords = True
+        except Exception:
+            pass
+        try:   # v198: old prices out of the EDDN market cache (it grew to 536 MB on the developer's PC)
+            _local.start_maintenance(self.app.eddn_cache, report=lambda m: self.app._native_set_status(m))
+        except Exception:
+            pass
         self._anyscreen_create()
         _qml_restrict_controller_bindings_to_ptt(self.app)
         self._apply_setup_overrides()

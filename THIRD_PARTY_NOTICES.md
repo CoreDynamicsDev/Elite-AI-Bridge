@@ -28,8 +28,9 @@ The interface uses the fonts DSEG7 Classic, Oswald, Saira Stencil One, Share Tec
 VT323 under the SIL Open Font License (see frontend/qml/skin/fonts/FONTS_LICENSE.txt and OFL.txt).
 
 Trade, market, supply and bounty hunting data come from community services: EDDN, EDData,
-Ardent Insight, EDSM and INTRA (Imperial Navy Intervention and Rescue). They are
-independent projects and are not affiliated with Elite AI Bridge.
+Ardent Insight, Spansh, EDSM and INTRA (Imperial Navy Intervention and Rescue). They are
+independent projects and are not affiliated with Elite AI Bridge. Spansh is used with its
+owner's permission.
 
 Optional AI functionality may communicate with OpenAI services when configured by the
 user. OpenAI is a separate service provider.

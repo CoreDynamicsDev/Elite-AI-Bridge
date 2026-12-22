@@ -1,4 +1,4 @@
-ELITE AI BRIDGE 2.1.1
+ELITE AI BRIDGE 2.1.2
 ======================
 
 Elite AI Bridge is an independent companion application for Elite Dangerous.

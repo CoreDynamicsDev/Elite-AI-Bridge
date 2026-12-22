@@ -51,6 +51,13 @@ Item {
         return done.ok ? "ok" : "bad"
     }
 
+    // v189: the name of the row the last saved key belongs to ("PUSH TO TALK")
+    function doneLabel() {
+        for (var i = 0; i < rows.length; i++)
+            if (String(rows[i].id) === String(done.action || "")) return String(rows[i].label || "").replace(/\s*\[.*\]\s*$/, "").toUpperCase()
+        return "KEY"
+    }
+
     function hotkeyState(r) {
         var st = String(r.hotkeyState || "")
         if (st === "NOT SET") return { t: "NOT SET", c: Theme.dimText }
@@ -238,12 +245,18 @@ Item {
                 : (ct.flashFor(String(ct.done.action || "")) === "ok" ? "SAVED // " + String(ct.done.text || "")
                 : (st.indexOf("TIMED OUT") === 0 ? st
                 : (cmdPlate.firstClash ? String(cmdPlate.firstClash.hotkey).toUpperCase() + " IS ALSO ELITE'S " + String(cmdPlate.firstClash.eliteClashDetail) + ". THE BRIDGE TAKES IT, SO THAT CONTROL STOPS WORKING. PICK ANOTHER."
-                : "Windows only lets one program own a key. KEY BLOCKED means another program has it; pick another."))))
+                : (cmdPlate.nBlocked ? "A ROW SAYS KEY BLOCKED: ANOTHER PROGRAM OWNS THAT KEY, SO PICK ANOTHER FOR IT."
+                : (savedMsg ? (String(ct.done.text) === "CLEARED" ? "CLEARED // " + ct.doneLabel() + " HAS NO KEY NOW" : "SAVED // " + ct.doneLabel() + " = " + String(ct.done.text || ""))
+                : "TIP: CLICK A KEY TO CHANGE IT. IF ANOTHER PROGRAM OWNS A KEY, ITS ROW SAYS KEY BLOCKED."))))))
+            // v189 (Ron 2026-12-20): the old standing tip read like a refusal right after a key was saved,
+            // so the last SAVED line now stays until the next change, and the blocked note only shows when a row is blocked
+            readonly property bool savedMsg: ct.capAction === "" && ct.flashFor(String(ct.done.action || "")) === "" && st.indexOf("TIMED OUT") !== 0
+                                             && cmdPlate.firstClash === null && !cmdPlate.nBlocked && ct.done.ok === true && String(ct.done.text || "") !== ""
             readonly property bool clashMsg: ct.capAction === "" && ct.flashFor(String(ct.done.action || "")) === "" && st.indexOf("TIMED OUT") !== 0 && cmdPlate.firstClash !== null
             wrapMode: clashMsg ? Text.WordWrap : Text.NoWrap
             maximumLineCount: 2
-            color: ct.capAction !== "" ? Theme.info : (ct.flashFor(String(ct.done.action || "")) === "bad" ? Theme.bad : (ct.flashFor(String(ct.done.action || "")) === "ok" ? Theme.ok : (clashMsg ? Theme.bad : Theme.plateText)))
-            opacity: ct.capAction === "" && ct.flashFor(String(ct.done.action || "")) === "" && !clashMsg ? 0.7 : 1
+            color: ct.capAction !== "" ? Theme.info : (ct.flashFor(String(ct.done.action || "")) === "bad" ? Theme.bad : (ct.flashFor(String(ct.done.action || "")) === "ok" || savedMsg ? Theme.ok : (clashMsg ? Theme.bad : (cmdPlate.nBlocked ? Theme.info : Theme.plateText))))
+            opacity: ct.capAction === "" && ct.flashFor(String(ct.done.action || "")) === "" && !clashMsg && !savedMsg && !cmdPlate.nBlocked ? 0.7 : 1
             font.family: Theme.labelFont; font.weight: Font.DemiBold; font.pixelSize: Math.max(Theme.minNote, 15 * ct.s); font.letterSpacing: 1 * ct.s
         }
     }

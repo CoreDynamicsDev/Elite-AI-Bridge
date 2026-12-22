@@ -118,7 +118,7 @@ LIVE_COMMANDS = {
     "trade_route_search", "trade_route_use_index", "trade_best_search", "trade_best_use_index", "trade_learn_recent",
     "station_refuel", "station_repair", "station_rearm",
 }
-APP_VERSION = "2.1.1"
+APP_VERSION = "2.1.2"
 # 2.0.1 update notice: the Bridge only asks GitHub which release is newest and shows it.
 # It never downloads or runs anything; DOWNLOAD opens the release page in the browser.
 UPDATE_API_URL = "https://api.github.com/repos/CoreDynamicsDev/Elite-AI-Bridge-Download/releases/latest"
@@ -145,7 +145,7 @@ AI_VOICE_COMMANDS = {
     "voice_toggle_input_mode", "voice_cycle_level", "voice_cycle_attention", "voice_set_attention",
     "ai_cycle_tool_mode", "ai_toggle_smart_auto", "ai_toggle_launch_rule",
     "ai_approve", "ai_reject", "clear_rules", "ai_usage_reset", "audio_rescan", "sfx_test", "sfx_reset", "voice_set_tuning",
-    "setup_preflight", "setup_binds", "setup_api_key_set", "setup_api_key_verify", "setup_setting",
+    "setup_preflight", "setup_binds", "setup_api_key_set", "setup_api_key_verify", "setup_eddb2_key", "lab_market_source", "setup_setting",
     "control_bind", "control_bind_row", "control_clear", "control_cancel", "control_copy_hotkey", "control_set_hotkey", "control_restore_hotkeys",
     "ui_cue", "wizard_open", "wizard_close", "wizard_music_start", "wizard_music_stop", "wizard_runtime_gate", "wizard_narrate", "page_help_start", "page_help_stop", "ui_context",
 }
@@ -2134,6 +2134,24 @@ class BridgeViewModel(QObject):
             return
         self._executor.submit(self._send_command_worker, "voice_set_tuning", {"field": field, "value": amount})
 
+    # v193: optional eddb2 market data key (Setup > Status > MARKET DATA KEY). Empty = remove.
+    @Slot(str)
+    def saveEddb2Key(self, value: str) -> None:
+        self._executor.submit(self._send_command_worker, "setup_eddb2_key", {"value": str(value or "").strip()})
+
+    @Property(bool, notify=stateChanged)
+    def eddb2KeySet(self): return bool(self._get("eddb2KeySet", False))
+    @Property(str, notify=stateChanged)
+    def eddb2KeyStatus(self): return str(self._get("eddb2KeyStatus", "") or "")
+
+    # v196 LAB ONLY: Trade page MARKET SOURCE picker (AUTO / EDDB2 / ARDENT / SPANSH / LOCAL)
+    @Slot(str)
+    def setLabMarketSource(self, value: str) -> None:
+        self._executor.submit(self._send_command_worker, "lab_market_source", {"value": str(value or "AUTO").strip().upper()})
+
+    @Property(str, notify=stateChanged)
+    def labMarketSource(self): return str(self._get("labMarketSource", "AUTO") or "AUTO")
+
     @Slot(str)
     def saveApiKey(self, value: str) -> None:
         value = str(value or "").strip()
@@ -3255,6 +3273,18 @@ class BridgeViewModel(QObject):
     def supporterYear(self): return int(self._get("supporterYear", 0) or 0)
     @Property(bool, notify=stateChanged)
     def supporterTestPilot(self): return bool(self._get("supporterTestPilot", False))
+    # v188: every year a code was given for (newest first), and the years with TEST PILOT.
+    # Falls back to the one code's year so a pre-v188 engine still shows its badge.
+    @Property(list, notify=stateChanged)
+    def supporterYears(self):
+        ys = self._get("supporterYears", None)
+        if isinstance(ys, list): return [int(y) for y in ys if str(y).isdigit()]
+        return [self.supporterYear] if self.supporterYear and bool(self._get("supporterOk", False)) else []
+    @Property(list, notify=stateChanged)
+    def supporterTestPilotYears(self):
+        ys = self._get("supporterTestPilotYears", None)
+        if isinstance(ys, list): return [int(y) for y in ys if str(y).isdigit()]
+        return [self.supporterYear] if self.supporterTestPilot and self.supporterYear else []
     @Property(bool, notify=stateChanged)
     def supporterFounding(self): return bool(self._get("supporterFounding", False))
     @Property(bool, notify=stateChanged)
@@ -4438,7 +4468,7 @@ if __name__ == "__main__":
                 except Exception:
                     pass
 
-    # v180 : the Lab skips the boot screen ("it's getting old"). Installed copies keep it.
+    # v180 (the developer): the Lab skips the boot screen ("it's getting old"). Installed copies keep it.
     splash = None
     if not _is_lab_build():
         splash = BootSplash(boot_screen)   # 2.0.0: the boot screen is drawn in code; no background image

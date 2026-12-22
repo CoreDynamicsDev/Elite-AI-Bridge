@@ -95,6 +95,7 @@ Item {
     }
     property bool notesOpen: false
     property bool supOpen: false            // 2.0.8: supporter code panel
+    property bool ekOpen: false             // v193: optional eddb2 market data key
 
     // 2.0.8 (issue #8): pick the Elite journal folder when the Bridge can't find it
     FolderDialog {
@@ -106,7 +107,7 @@ Item {
             st.notice("CHECKING THAT FOLDER", p.toUpperCase(), "info")
         }
     }
-    onVisibleChanged: if (!visible) { notesOpen = false; supOpen = false }
+    onVisibleChanged: if (!visible) { notesOpen = false; supOpen = false; ekOpen = false }
 
     component Caption: Text {
         color: Theme.plateText; font.family: Theme.labelFont; font.pixelSize: Math.max(12, 13 * st.s); font.letterSpacing: 3 * st.s
@@ -210,7 +211,7 @@ Item {
         Plate {
             width: parent.width; height: sideCol.h1
             screwSize: 13 * st.s
-            Dymo { x: 26 * st.s; y: 14 * st.s; text: "WHAT THE BRIDGE CALLS YOU" }
+            Dymo { id: nameDymo; x: 26 * st.s; y: 14 * st.s; text: "WHAT THE BRIDGE CALLS YOU" }
             // 2.0.8: supporters and test pilots paste their code here
             LitButton {
                 anchors.right: parent.right; anchors.rightMargin: 26 * st.s; y: 10 * st.s
@@ -218,6 +219,17 @@ Item {
                 title: "SUPPORTER CODE"; on: bridge.supporterOk
                 tooltip: bridge.supporterOk ? "Your supporter code is in. Thank you." : "Got a supporter or test pilot code by email? Paste it here, or on Commander > PATCHES."
                 onActivated: st.supOpen = true
+            }
+            // v193: optional market data key, kept quiet next to the supporter code
+            LitButton {
+                // room between the tape and SUPPORTER CODE: full size, small "KEY", or hidden on very small screens
+                readonly property real room: parent.width - 26 * st.s - 230 * st.s - 12 * st.s - (nameDymo.x + nameDymo.width + 12 * st.s)
+                visible: bridge.labBuild && room >= 100 * st.s     // Lab only while eddb2 is being tested
+                anchors.right: parent.right; anchors.rightMargin: 26 * st.s + 230 * st.s + 12 * st.s; y: 10 * st.s
+                width: room >= 200 * st.s ? 200 * st.s : 100 * st.s; height: 40 * st.s; centered: true
+                title: room >= 200 * st.s ? "DATA KEY" : "KEY"; on: bridge.eddb2KeySet
+                tooltip: bridge.eddb2KeySet ? "Your eddb2 market data key is saved. Find Routes asks eddb2 first." : "Optional: paste a free eddb2.io key so Find Routes asks eddb2 first."
+                onActivated: st.ekOpen = true
             }
             Blurb { x: 26 * st.s; y: 54 * st.s; width: parent.width - 52 * st.s
                     visible: y + height <= nameBox.y + 2 * st.s      // hides on small screens rather than slide under the name box
@@ -585,6 +597,13 @@ Item {
     }
 
     // ================================================================= SUPPORTER CODE (2.0.8)
+    Eddb2KeyPanel {
+        anchors.fill: parent
+        z: 51
+        open: st.ekOpen
+        onCloseRequested: st.ekOpen = false
+        onNotice: (t, d, l) => st.notice(t, d, l)
+    }
     SupporterCodePanel {
         anchors.fill: parent
         z: 51

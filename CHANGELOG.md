@@ -1,5 +1,37 @@
 # Changelog
 
+## 2.1.2 - 2026-12-22
+
+### New
+- Backup market data. Ardent and EDData (the two market services the Bridge used) went down on
+  2026-12-20. When they don't answer, every market search (Find Routes ANY and named items,
+  Colony FIND SUPPLY and NEXT STEP, mining sell prices, the AI's market searches) now asks
+  Spansh, with its owner's permission. A 6 second check of Ardent and EDData is remembered for
+  5 minutes so searches don't wait on their timeouts.
+- Last resort: when every online service is down, searches answer from the markets the Bridge
+  has heard on EDDN while running. Star positions of populated systems are kept from EDDN jump
+  messages and Spansh answers so distances can be worked out.
+- The Trade and Colony status lines say where the prices came from (Spansh, or markets the
+  Bridge heard).
+- 2027 supporter badge: a code given in 2027 adds the 2027 badge; BRONZE, SILVER, GOLD and
+  PLATINUM count the total of all years; every code is kept.
+- Trade page: the route card text fills the card (on 1366 x 768 the PER TON, LASTS and LEGAL
+  boxes drop out so it fits), THIS MARKET, TRADE LEDGER and EARNINGS fill their boxes, and the
+  search hints are bigger and brighter.
+
+### Fixed
+- The EDDN market cache kept every market ever heard and was never trimmed (536 MB on one test
+  PC). Prices older than 30 days are removed a minute after start and every 6 hours, and the
+  file is compacted.
+- Setup > Controls: after a key is set the line says SAVED with the key; the note about Windows
+  letting one program own a key only shows when a row is KEY BLOCKED.
+- Debrief: old style journal names (Journal.YYMMDDHHMMSS) were sorted as text and could be taken
+  as the newest session. Sessions are now ordered by the date in the name.
+- Named route searches write a line to the command log.
+
+### Lab only (not shown in installed copies)
+- eddb2 market key on Setup > Status and a market source picker on the Trade page, for testing.
+
 ## 2.1.1 - 2026-12-20
 
 ### New

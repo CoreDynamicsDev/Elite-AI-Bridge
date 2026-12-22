@@ -78,8 +78,9 @@ Item {
                     visible: bridge.supporterOk && !supPanel.pending && !(supPanel.tried !== "" && bridge.supporterError !== "")
                     width: parent.width; wrapMode: Text.WordWrap
                     font.family: Theme.crtFont; font.pixelSize: supBezel.fs; color: Theme.phosphor
-                    text: (bridge.supporterFounding ? "FOUNDING " : "") + (bridge.supporterTier > 0 ? bridge.supporterTierName + (bridge.supporterTier > 1 ? " SUPPORTER" : "") : "")
-                          + (bridge.supporterTier > 0 ? " // " : "") + bridge.supporterYear
+                    // v188: every year given, and the tier from all years added up
+                    text: (bridge.supporterFounding ? "FOUNDING " : "") + "SUPPORTER // " + (bridge.supporterYears.length ? bridge.supporterYears.slice().sort().join(", ") : bridge.supporterYear)
+                          + (bridge.supporterTier > 1 ? "\n" + bridge.supporterTierName + " // ALL YEARS" : "")
                           + (bridge.supporterTestPilot ? "\nOFFICIAL TEST PILOT" : "")
                           + (bridge.supporterAllAccess ? "\nALL ACCESS // EVERY EXTRA, NOW AND LATER" : "")
                           + (bridge.supporterPatchTest ? "\nPATCH TEST // EVERY PATCH UNLOCKED" : "")
@@ -124,8 +125,8 @@ Item {
                 id: supRemove
                 width: bridge.supporterOk ? 160 * supPanel.s : 0; visible: bridge.supporterOk; height: parent.height; centered: true
                 title: "REMOVE"
-                tooltip: "Takes the code off this PC. You can paste it again any time."
-                onActivated: { bridge.setSetupValue("supporter_code", ""); supPanel.tried = ""; supPanel.notice("SUPPORTER CODE REMOVED", "PASTE IT AGAIN ANY TIME", "info") }
+                tooltip: "Takes your codes off this PC. You can paste them again any time."
+                onActivated: { bridge.setSetupValue("supporter_code", ""); supPanel.tried = ""; supPanel.notice("SUPPORTER CODES REMOVED", "PASTE THEM AGAIN ANY TIME", "info") }
             }
         }
     }

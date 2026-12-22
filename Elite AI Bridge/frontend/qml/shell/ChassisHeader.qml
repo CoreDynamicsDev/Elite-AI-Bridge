@@ -129,21 +129,26 @@ Item {
     // ---------- 2.0.8: supporter / test pilot patch beside the title, on every page.
     // Only shows with a good supporter code. Test pilots show the test pilot patch first;
     // the PATCHES page (later in 2.0.8) lets the pilot pick which one, or none.
-    // Which one: Commander > PATCHES (bridge.activePatch); AUTO = test pilot, else highest tier.
+    // Which one: Commander > PATCHES (bridge.activePatch); AUTO = test pilot, else highest tier,
+    // else the newest year's SUPPORTER badge (v188: one per year given, tiers from all years).
     readonly property var headerPatch: PatchCat.headerPatch(String(bridge.activePatch),
-            PatchCat.supporterList(bridge.supporterOk, bridge.supporterTier, bridge.supporterTestPilot, bridge.supporterPatchTest)
+            PatchCat.supporterList(bridge.supporterOk, bridge.supporterTier, bridge.supporterTestPilotYears, bridge.supporterPatchTest,
+                                   bridge.supporterYears, new Date().getFullYear())
                 .concat(PatchCat.unlockAll((bridge.achievements && bridge.achievements.patches) ? bridge.achievements.patches : [], bridge.supporterPatchTest)))
     readonly property string patchKey: headerPatch ? headerPatch.key : ""
-    readonly property string patchTapeText: patchKey === "testpilot" ? "TEST PILOT // " + bridge.supporterYear
-                                           : (patchKey === "supporter" ? "SUPPORTER // " + bridge.supporterYear
-                                           : (headerPatch && headerPatch.kind !== "supporter" ? String(headerPatch.name)
-                                           : String(headerPatch ? headerPatch.name : "") + " SUPPORTER"))
+    readonly property string patchSub: headerPatch && headerPatch.kind === "supporter" ? String(headerPatch.sub || "") : ""
+    readonly property string patchTapeText: !headerPatch ? ""
+                                           : patchSub === "testpilot" ? "TEST PILOT // " + headerPatch.year
+                                           : patchSub === "year" ? "SUPPORTER // " + headerPatch.year
+                                           : patchSub === "tier" ? String(headerPatch.name) + " SUPPORTER"
+                                           : String(headerPatch.name)
     readonly property string patchTip: {
         var who = bridge.supporterName ? " // " + String(bridge.supporterName).toUpperCase() : ""
-        if (patchKey === "testpilot") return "OFFICIAL TEST PILOT // " + bridge.supporterYear + who
-        if (headerPatch && headerPatch.kind !== "supporter") return String(headerPatch.name) + " // " + String(headerPatch.how || "").toUpperCase() + " // CLICK FOR PATCHES"
-        var head = (bridge.supporterFounding ? "FOUNDING " : "") + "SUPPORTER"
-        return head + (patchKey !== "supporter" && headerPatch ? " // " + headerPatch.name : "") + " // " + bridge.supporterYear + who
+        if (!headerPatch) return ""
+        if (patchSub === "testpilot") return "OFFICIAL TEST PILOT // " + headerPatch.year + who
+        if (patchSub === "year") return (bridge.supporterFounding && headerPatch.year === 2026 ? "FOUNDING " : "") + "SUPPORTER // " + headerPatch.year + who
+        if (patchSub === "tier") return (bridge.supporterFounding ? "FOUNDING SUPPORTER // " : "") + headerPatch.name + " // ALL YEARS" + who
+        return String(headerPatch.name) + " // " + String(headerPatch.how || "").toUpperCase() + " // CLICK FOR PATCHES"
     }
     Item {
         id: patchBox
@@ -156,7 +161,7 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             y: (parent.height - height - patchTape.height + 6 * hdr.s) / 2
             width: 82 * hdr.s; height: width
-            Rectangle { visible: hdr.headerPatch && hdr.headerPatch.kind === "supporter" && hdr.patchKey !== "testpilot"; anchors.fill: parent; anchors.margins: -2 * hdr.s; radius: width / 2; color: "#000000"; opacity: 0.35; y: 3 * hdr.s }
+            Rectangle { visible: hdr.headerPatch && hdr.headerPatch.kind === "supporter" && hdr.patchSub !== "testpilot"; anchors.fill: parent; anchors.margins: -2 * hdr.s; radius: width / 2; color: "#000000"; opacity: 0.35; y: 3 * hdr.s }
             Image { anchors.fill: parent; source: hdr.headerPatch ? "../skin/patches/" + hdr.headerPatch.art : ""
                     sourceSize: Qt.size(width * 2, height * 2); smooth: true; mipmap: true
                     scale: patchHover.containsMouse ? 1.05 : 1.0

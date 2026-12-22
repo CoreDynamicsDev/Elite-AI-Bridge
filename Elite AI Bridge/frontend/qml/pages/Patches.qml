@@ -22,7 +22,10 @@ Item {
     readonly property real listW: (width - g) * 0.62
     readonly property bool inControl: bridge.controlOwner !== "NONE" && bridge.controlOwner !== ""
 
-    readonly property var supporter: Cat.supporterList(bridge.supporterOk, bridge.supporterTier, bridge.supporterTestPilot, bridge.supporterPatchTest)
+    // v188: a SUPPORTER badge per year given (this year's shows locked until its code is in),
+    // BRONZE to PLATINUM from the total of all years, TEST PILOT per year
+    readonly property var supporter: Cat.supporterList(bridge.supporterOk, bridge.supporterTier, bridge.supporterTestPilotYears, bridge.supporterPatchTest,
+                                                       bridge.supporterYears, new Date().getFullYear())
     // achievement patches (hexagons) arrive from the backend; empty until then
     readonly property var achievements: Cat.unlockAll((bridge.achievements && bridge.achievements.patches) ? bridge.achievements.patches : [], bridge.supporterPatchTest)
     readonly property var all: supporter.concat(achievements)
@@ -181,7 +184,7 @@ Item {
                 }
                 Text {
                     width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
-                    text: pp.sel ? pp.sel.name + (pp.sel.kind === "supporter" && pp.sel.key !== "testpilot" && pp.sel.key !== "supporter" ? " SUPPORTER" : "") : ""
+                    text: pp.sel ? pp.sel.name + (pp.sel.kind === "supporter" && pp.sel.sub === "tier" ? " SUPPORTER" : "") : ""
                     color: pp.sel && pp.sel.earned ? Theme.phosphor : Theme.dimText
                     font.family: Theme.crtFont; font.pixelSize: cb.fs * 1.35
                 }
@@ -195,8 +198,9 @@ Item {
                 Text {
                     width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
                     text: !pp.sel ? "" : (pp.sel.earned ? (pp.sel.kind === "supporter"
-                              ? (pp.sel.key === "testpilot" ? "OFFICIAL TEST PILOT // " + bridge.supporterYear + ". THANK YOU FOR TESTING."
-                                                            : (bridge.supporterFounding ? "FOUNDING SUPPORTER // " : "") + bridge.supporterYear + ". THANK YOU.")
+                              ? (pp.sel.sub === "testpilot" ? "OFFICIAL TEST PILOT // " + pp.sel.year + ". THANK YOU FOR TESTING."
+                                 : pp.sel.sub === "year" ? (bridge.supporterFounding && pp.sel.year === 2026 ? "FOUNDING SUPPORTER" : "SUPPORTER") + " // " + pp.sel.year + ". THANK YOU."
+                                 : (bridge.supporterFounding ? "FOUNDING SUPPORTER // " : "") + "YOUR TOTAL, ALL YEARS ADDED UP. THANK YOU.")
                               : String(pp.sel.how || "").toUpperCase())
                            : String(pp.sel.how || "").toUpperCase())
                     color: Theme.phosphor; opacity: 0.85

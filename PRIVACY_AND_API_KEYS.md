@@ -38,7 +38,14 @@ applicable terms and privacy policies.
 ## Community data services
 To find trades, supplies and bounty hunting sites, the Bridge queries community data
 services (EDDN, EDData, Ardent Insight, EDSM and INTRA) with your current location and
-search settings. These are independent services with their own terms.
+search settings. From 2.1.2, when EDData and Ardent don't answer, the same searches go to
+Spansh (spansh.co.uk), and the names of the systems in a result may be sent to Spansh to look
+up where those stars are. These are independent services with their own terms.
+
+While it runs, the Bridge keeps the market prices it hears on EDDN, and the positions of
+populated star systems, in a file in its local application-data folder, so it can still
+answer when every online service is down. From 2.1.2 prices older than 30 days are removed
+from that file automatically.
 
 ## Update check
 Each time it starts, and every 6 hours while it is open, the Bridge asks GitHub which
