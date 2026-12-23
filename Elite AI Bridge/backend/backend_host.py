@@ -943,6 +943,11 @@ class _QmlEliteState(legacy.EliteState):
     def process_event(self, e, seed=False):
         _qml_clean_event_names(e)   # v185 (in place)
         result = super().process_event(e, seed=seed)
+        try:   # v201: route revision when the ship last dropped to normal space (seed too, for restarts)
+            if isinstance(e, dict) and e.get("event") == "SupercruiseExit":
+                self._qml_drop_navrev = int(getattr(self, "nav_revision", 0) or 0)
+        except Exception:
+            pass
         try:   # v185: hull-only repair (seed too, so the hull is right after a restart)
             if isinstance(e, dict) and e.get("event") == "Repair" and _qml_repair_fixes_hull(e):
                 self.hull_health = 1.0
@@ -3998,13 +4003,17 @@ class _ColonySiteScanner:
         cut = data.rfind(b"\n")
         if cut < 0:
             return
-        self.offsets[name] = start + cut + 1
-        # the regex runs in C, so years of journals pass quickly without holding up the UI
-        for m in self.LINE_RX.finditer(data, 0, cut):
-            try:
-                self._event(json.loads(m.group(0).decode("utf-8", errors="replace")))
-            except Exception:
-                continue
+        # v200 (2.1.3): the file is read above without the lock; only the parse holds it,
+        # one file at a time, so the Colony and Commander pages never wait on a whole scan
+        # (Cearlan's 2.1.2 log: 3 to 6 s MAIN LOOP SLOW in rows() while a rescan held the lock).
+        with self.lock:
+            self.offsets[name] = start + cut + 1
+            # the regex runs in C, so years of journals pass quickly without holding up the UI
+            for m in self.LINE_RX.finditer(data, 0, cut):
+                try:
+                    self._event(json.loads(m.group(0).decode("utf-8", errors="replace")))
+                except Exception:
+                    continue
 
     def scan(self):
         """First call reads every journal; later calls only read new lines."""
@@ -4013,10 +4022,10 @@ class _ColonySiteScanner:
         self.busy = True
         try:
             files = sorted(self.journal_dir.glob("Journal.*.log"))
+            for f in files:
+                self._read_file(f)     # takes the lock per file (v200)
+                time.sleep(0)
             with self.lock:
-                for f in files:
-                    self._read_file(f)
-                    time.sleep(0)
                 self.files_read = len(files)
             self.done = True
         except Exception:
@@ -5909,10 +5918,10 @@ def build_live_snapshot(app: legacy.BridgeApp) -> dict[str, Any]:
     try:
         ptt_mapping = (
             f"{ptt_binding.get('device_name')} // {legacy.BridgeControllerManager.binding_label(ptt_binding)}"
-            if ptt_mapped else ("KEYBOARD / STREAM DECK // CTRL+ALT+SHIFT+V" if ptt_keyboard_ready else "PTT SHORTCUT NOT READY")
+            if ptt_mapped else (("KEYBOARD / STREAM DECK // " + _qml_ptt_hotkey(app)[0].upper()) if ptt_keyboard_ready else "PTT SHORTCUT NOT READY")
         )
     except Exception:
-        ptt_mapping = "MAPPED" if ptt_mapped else ("KEYBOARD / STREAM DECK // CTRL+ALT+SHIFT+V" if ptt_keyboard_ready else "PTT SHORTCUT NOT READY")
+        ptt_mapping = "MAPPED" if ptt_mapped else (("KEYBOARD / STREAM DECK // " + _qml_ptt_hotkey(app)[0].upper()) if ptt_keyboard_ready else "PTT SHORTCUT NOT READY")
     voice_input_mode = _valid_text(getattr(app.voice_input_mode_var, "get", lambda: "PTT")(), "PTT").upper()
     voice_input_device = _valid_text(getattr(app.voice_input_device_var, "get", lambda: "System Default")(), "System Default")
     audio_output_device = _valid_text(getattr(app.audio_output_device_var, "get", lambda: "System Default")(), "System Default")
@@ -7753,7 +7762,7 @@ class HeadlessBridgeApp(legacy.BridgeApp):
             f"{ptt.get('device_name')} • {legacy.BridgeControllerManager.binding_label(ptt)}"
             if ptt_mapped
             else (
-                "Keyboard / Stream Deck shortcut ready • Ctrl+Alt+Shift+V"
+                "Keyboard / Stream Deck shortcut ready • " + _qml_ptt_hotkey(self)[0]
                 if ptt_keyboard_ready
                 else "Voice commands stay unavailable until Push-to-Talk is mapped; setup may still finish."
             )
@@ -10672,16 +10681,34 @@ class HeadlessBridgeApp(legacy.BridgeApp):
     # ---- Clear + Jump additions (2026-10-25) -----------------------------------
     def _clear_station_jump_target(self):
         """Away from a station (a ring, a nav beacon) Clear + Jump means 'get me out': Supercruise,
-        even if an old route is still plotted. At a station the route is used as before."""
+        even if an old route is still plotted. At a station the route is used as before.
+        v201 (2.1.3, Cearlan Dec 13): in supercruise the route is always used (Supercruise would do
+        nothing), and in normal space a route plotted since the last drop from supercruise is used
+        too: that's a pilot who just plotted and wants to go, not an old route left over."""
         target, source = super()._clear_station_jump_target()
+        if not target:
+            return target, source
         try:
             at_station = bool(self._station_maneuver_context_active(180.0))
         except Exception:
             at_station = True
-        if target and not at_station:
-            self._native_command_log(f"Clear Station + FSD | not at a station: Supercruise instead of jumping to {target}")
-            return "", ""
-        return target, source
+        if at_station:
+            return target, source
+        s = self.state_data
+        try:
+            in_cruise = bool(s.flag("Supercruise"))
+        except Exception:
+            in_cruise = False
+        if in_cruise:
+            return target, source
+        try:
+            fresh = int(getattr(s, "nav_revision", 0) or 0) > int(getattr(s, "_qml_drop_navrev", 1 << 30))
+        except Exception:
+            fresh = False
+        if fresh:
+            return target, source
+        self._native_command_log(f"Clear Station + FSD | not at a station: Supercruise instead of jumping to {target} (route plotted before you dropped here)")
+        return "", ""
 
     def _clear_station_jump_worker(self):
         s = self.state_data
@@ -11139,6 +11166,25 @@ class HeadlessBridgeApp(legacy.BridgeApp):
             self.after(900, lambda: self._update_mic_level_ui(0.0))
         except Exception:
             pass
+
+    def _ptt_keyboard_hotkey(self):
+        """v199: hold-to-talk on the keyboard. The engine waited for the V key to be let go, so with any
+        other Push to Talk key (Ron: Ctrl+F9) recording stopped after 40 ms and nothing was sent. Now it
+        waits for the key that is actually set."""
+        self._start_ptt_recording("PTT")
+        if os.name != "nt":
+            return
+        _display, vk = _qml_ptt_hotkey(self)
+
+        def release_watch(vk=vk):
+            try:
+                user32 = ctypes.WinDLL("user32", use_last_error=True)
+                time.sleep(0.04)
+                while user32.GetAsyncKeyState(int(vk)) & 0x8000:
+                    time.sleep(0.025)
+            finally:
+                self._stop_ptt_recording()
+        threading.Thread(target=release_watch, daemon=True, name="EliteBridge-PTTKeyRelease").start()
 
     def _arm_wizard_ptt_test(self):
         self._wizard_ptt_test_armed = True
@@ -14985,6 +15031,21 @@ def _qml_hotkey_display_safe(display, vk):
         key = str(display or "").split("+")[-1].strip() or str(display or "")
         return "Ctrl+Alt+Shift+" + key
     return str(display)
+
+
+def _qml_ptt_hotkey(app):
+    """v199 (Ron's report, 2.1.2): the Push to Talk shortcut actually in use, as (display, vk).
+    The engine's hold-to-talk watcher and several labels assumed the default Ctrl+Alt+Shift+V."""
+    for row in getattr(getattr(app, "bridge_hotkeys", None), "specs", ()) or ():
+        try:
+            if row[0] == "push_to_talk":
+                return str(row[1]), int(row[2])
+        except Exception:
+            continue
+    item = (getattr(app, "_qml_hotkey_overrides", {}) or {}).get("push_to_talk")
+    if isinstance(item, dict) and not item.get("cleared") and item.get("vk"):
+        return _qml_hotkey_display_safe(str(item.get("display") or ""), int(item["vk"])), int(item["vk"])
+    return "Ctrl+Alt+Shift+V", ord("V")
 
 
 def _qml_apply_hotkey_specs(app, overrides=None):

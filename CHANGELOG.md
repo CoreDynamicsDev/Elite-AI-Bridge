@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.1.3 - 2026-12-23
+
+Last update of 2026.
+
+### Fixed
+- Push to talk on the keyboard only worked with the default Ctrl+Alt+Shift+V. The release
+  watcher waited for the V key, so with any other key recording stopped after 40 ms and nothing
+  was sent. It now waits for the key actually set on Setup > Controls. Setup > Status and Voice
+  show the real key instead of a fixed Ctrl+Alt+Shift+V.
+- The Colony page could freeze for 3 to 6 seconds: the journal scan for construction sites held
+  its lock across every journal file while the page waited. The lock is now taken one file at a
+  time, after the file is read. Same fix for the Commander page's fleet, deliveries and rings.
+- Clear + Jump away from a station went to supercruise even with a freshly plotted route, and
+  did nothing when already in supercruise. It now jumps when in supercruise, or when the route
+  was plotted after the last drop from supercruise; a route left over from before the drop
+  still means supercruise.
+
 ## 2.1.2 - 2026-12-22
 
 ### New

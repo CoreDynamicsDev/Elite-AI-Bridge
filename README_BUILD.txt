@@ -1,6 +1,6 @@
-ELITE AI BRIDGE 2.1.2 - INSTALLER SOURCE
+ELITE AI BRIDGE 2.1.3 - INSTALLER SOURCE
 
-This source package contains the 2.1.2 build: the 2.0 retro redesign, setup wizard,
+This source package contains the 2.1.3 build: the 2.0 retro redesign, setup wizard,
 guided tours, in-game overlay and the Supertonic local voice, the 2.0.1 fixes
 (ELITE lamp at the main menu, old colony sites) and update notice, the 2.0.2 FLEET view
 on the Commander page, the 2.0.3 changes (update check on every start, working voice
@@ -26,13 +26,15 @@ Kokoro voice engine with ten more voices and one-click install; Elite hotkey cla
 the old version's program files before copying the new ones) and the 2.1.2 changes (backup market
 data from Spansh, then from markets the Bridge has heard, when EDData and Ardent are down; the market
 cache trims old prices; 2027 supporter badges; bigger text on the Trade page; Setup > Controls save
-message; Debrief picks the right newest session).
+message; Debrief picks the right newest session) and the 2.1.3 changes (push to talk waits
+for the key you set; the Colony page no longer freezes during the journal check; Clear + Jump
+jumps in supercruise or with a freshly plotted route).
 Python bytecode caches are not part of the release source.
 
 COMPILE ON WINDOWS
 1. Install Inno Setup 6 if it is not already installed.
 2. Double-click BUILD_INSTALLER.bat.
-3. Finished installer: Output\Elite_AI_Bridge_Setup_2.1.2.exe
+3. Finished installer: Output\Elite_AI_Bridge_Setup_2.1.3.exe
 
 TEST BEFORE UPLOAD
 Install the generated EXE on a Windows user account that has never run the Bridge
